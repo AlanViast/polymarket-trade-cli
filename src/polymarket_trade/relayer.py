@@ -1,27 +1,25 @@
-"""Builder Relayer client wrapper — Deposit Wallet deployment (``WALLET-CREATE``).
+"""Deposit Wallet deployment via Builder Relayer (``WALLET-CREATE``).
 
-This module isolates ``polymarket deploy-wallet`` from the rest of the package.
-It is intentionally tolerant about the underlying ``py-builder-relayer-client``
-version: the installed 0.0.1 release only exposes Safe-related primitives
-(``deploy`` / ``get_expected_safe``), so any attempt to deploy a Deposit Wallet
-will raise :class:`DepositWalletNotSupported` with actionable guidance. When a
-forward-compatible SDK release adds ``deploy_deposit_wallet`` /
-``get_expected_deposit_wallet``, this wrapper picks them up automatically via
-``getattr`` — no changes to the CLI surface required.
-
-See ``docs/development.md`` §3.3 and §3.5 for the contract.
+Native Python implementation aligned with ``@polymarket/builder-relayer-client``
+TypeScript SDK — does not depend on ``py-builder-relayer-client`` Deposit Wallet APIs.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import Callable, Optional
 
 from .config import Config
-
-
-class DepositWalletNotSupported(RuntimeError):
-    """The installed Builder Relayer SDK does not yet expose Deposit Wallet APIs."""
+from .deposit_wallet_derive import derive_deposit_wallet
+from .relayer_contracts import get_deposit_wallet_contracts
+from .relayer_http import (
+    RelayerApiError,
+    RelayerHttpClient,
+    STATE_CONFIRMED,
+    STATE_FAILED,
+    STATE_MINED,
+    owner_address_from_private_key,
+)
 
 
 class DepositWalletAlreadyDeployed(RuntimeError):
@@ -40,94 +38,31 @@ class DeployWalletResult:
     already_deployed: bool
 
 
-RelayClientFactory = Callable[[Config], Any]
+RelayerClientFactory = Callable[[Config], RelayerHttpClient]
+
+_default_factory: RelayerClientFactory = RelayerHttpClient
 
 
-def _default_relay_client_factory(cfg: Config) -> Any:
-    """Build a ``RelayClient`` using the installed ``py-builder-relayer-client``."""
-    from py_builder_relayer_client.client import RelayClient
-    from py_builder_signing_sdk.config import BuilderConfig
-    from py_builder_signing_sdk.sdk_types import BuilderApiKeyCreds
-
-    creds = BuilderApiKeyCreds(
-        key=cfg.builder_api_key,
-        secret=cfg.builder_api_secret,
-        passphrase=cfg.builder_passphrase,
-    )
-    builder_config = BuilderConfig(local_builder_creds=creds)
-    return RelayClient(
-        relayer_url=cfg.relayer_url,
-        chain_id=cfg.chain_id,
-        private_key=cfg.private_key,
-        builder_config=builder_config,
-    )
+def set_relayer_http_client_factory(factory: Optional[RelayerClientFactory]) -> None:
+    """Override the relayer HTTP client factory (for tests). Pass ``None`` to reset."""
+    global _default_factory
+    _default_factory = factory or RelayerHttpClient
 
 
-# Test seam: tests override this with a fake client factory.
-_relay_client_factory: RelayClientFactory = _default_relay_client_factory
-
-
-def set_relay_client_factory(factory: Optional[RelayClientFactory]) -> None:
-    """Override the relay client factory (for tests). Pass ``None`` to reset."""
-    global _relay_client_factory
-    _relay_client_factory = factory or _default_relay_client_factory
-
-
-def _expected_deposit_wallet(client: Any) -> str:
-    method = getattr(client, "get_expected_deposit_wallet", None)
-    if method is None:
-        raise DepositWalletNotSupported(
-            "The installed py-builder-relayer-client does not expose "
-            "`get_expected_deposit_wallet`. Upgrade the SDK to a release that "
-            "supports Deposit Wallet (ERC-1967) deployment, or deploy via "
-            "polymarket.com Settings and copy the address into "
-            "POLYMARKET_DEPOSIT_WALLET."
-        )
-    return str(method())
-
-
-def _is_deployed(client: Any, address: str) -> bool:
-    is_deployed = getattr(client, "is_deposit_wallet_deployed", None)
-    if callable(is_deployed):
-        return bool(is_deployed(address))
-    get_deployed = getattr(client, "get_deployed", None)
-    if callable(get_deployed):
-        try:
-            return bool(get_deployed(address))
-        except Exception:
-            return False
-    return False
-
-
-def _submit_deploy(client: Any) -> Any:
-    method = getattr(client, "deploy_deposit_wallet", None)
-    if method is None:
-        raise DepositWalletNotSupported(
-            "The installed py-builder-relayer-client does not expose "
-            "`deploy_deposit_wallet`. The current PyPI release (0.0.1) only "
-            "supports the legacy Safe flow. Either upgrade the SDK once it "
-            "ships Deposit Wallet support, or deploy the Deposit Wallet via "
-            "polymarket.com Settings."
-        )
-    return method()
+# Backward-compatible alias used by existing tests
+set_relay_client_factory = set_relayer_http_client_factory
 
 
 def deploy_deposit_wallet(
     cfg: Config,
     *,
     wait: bool = True,
-    poll_states: tuple[str, ...] = ("STATE_EXECUTED", "STATE_CONFIRMED"),
-    fail_state: str = "STATE_FAILED",
+    poll_states: tuple[str, ...] = (STATE_MINED, STATE_CONFIRMED),
+    fail_state: str = STATE_FAILED,
     max_polls: int = 60,
     poll_frequency_ms: int = 2000,
 ) -> DeployWalletResult:
-    """Deploy a Deposit Wallet for ``cfg.private_key`` via Builder Relayer.
-
-    Returns a :class:`DeployWalletResult` describing the resulting address.
-    Raises :class:`DepositWalletAlreadyDeployed` if the EOA already has a
-    Deposit Wallet on-chain. Raises :class:`DepositWalletNotSupported` if the
-    installed SDK does not expose the necessary methods.
-    """
+    """Deploy a Deposit Wallet for ``cfg.private_key`` via Builder Relayer."""
     if not cfg.private_key:
         raise RuntimeError(
             "POLYMARKET_PRIVATE_KEY is required for deploy-wallet. "
@@ -139,48 +74,37 @@ def deploy_deposit_wallet(
             "POLY_BUILDER_API_KEY, POLY_BUILDER_API_SECRET, POLY_BUILDER_PASSPHRASE."
         )
     if not cfg.relayer_url:
-        raise RuntimeError(
-            "POLYMARKET_RELAYER_URL is required for deploy-wallet."
-        )
+        raise RuntimeError("POLYMARKET_RELAYER_URL is required for deploy-wallet.")
 
-    client = _relay_client_factory(cfg)
-
-    expected_address = _expected_deposit_wallet(client)
-
-    if _is_deployed(client, expected_address):
-        raise DepositWalletAlreadyDeployed(expected_address)
-
-    response = _submit_deploy(client)
-    transaction_id = _attr(response, "transaction_id", "transactionID")
-    transaction_hash = _attr(response, "transaction_hash", "transactionHash")
-
-    if wait and transaction_id and hasattr(client, "poll_until_state"):
-        try:
-            client.poll_until_state(
-                transaction_id,
-                list(poll_states),
-                fail_state,
-                max_polls=max_polls,
-                poll_frequency=poll_frequency_ms,
-            )
-        except Exception:
-            pass
-
-    return DeployWalletResult(
-        address=expected_address,
-        transaction_id=transaction_id,
-        transaction_hash=transaction_hash,
-        already_deployed=False,
+    owner = owner_address_from_private_key(cfg.private_key)
+    contracts = get_deposit_wallet_contracts(cfg.chain_id)
+    expected = derive_deposit_wallet(
+        owner, contracts.factory, contracts.implementation
     )
 
+    client = _default_factory(cfg)
+    try:
+        if client.get_deployed(expected, wallet_type="WALLET"):
+            raise DepositWalletAlreadyDeployed(expected)
 
-def _attr(obj: Any, *names: str) -> Optional[str]:
-    if obj is None:
-        return None
-    for name in names:
-        value = getattr(obj, name, None)
-        if value is None and isinstance(obj, dict):
-            value = obj.get(name)
-        if value is not None:
-            return str(value)
-    return None
+        resp = client.submit_wallet_create(owner, contracts.factory)
+        transaction_id = resp.transaction_id or None
+        transaction_hash = resp.transaction_hash
+
+        if wait and transaction_id:
+            client.poll_until_state(
+                transaction_id,
+                states=poll_states,
+                fail_state=fail_state,
+                max_polls=max_polls,
+                poll_frequency_ms=poll_frequency_ms,
+            )
+
+        return DeployWalletResult(
+            address=expected,
+            transaction_id=transaction_id,
+            transaction_hash=transaction_hash,
+            already_deployed=False,
+        )
+    finally:
+        client.close()

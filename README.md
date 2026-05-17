@@ -136,20 +136,20 @@ Deposit Wallet : 0x1234...abcd
 | 码 | 含义 |
 |----|------|
 | `0` | 部署已提交或链上已存在 Deposit Wallet（已打印地址）。 |
-| `2` | 配置错误（例如缺少 `POLYMARKET_PRIVATE_KEY` 或 Builder 三件套）。 |
-| `3` | 当前安装的 `py-builder-relayer-client` **尚不支持** Deposit Wallet API（见下节）。 |
+| `1` | Relayer HTTP 失败（鉴权、4xx/5xx 等）；见 stderr 详情。 |
+| `2` | 配置错误（缺少私钥 / Builder 凭证，或不支持的 `chain_id`）。 |
 
-### SDK 与备选路径
+### 实现说明
 
-当前 PyPI 上的 **`py-builder-relayer-client` 0.0.1** 仅封装了旧版 **Safe** 部署接口，**没有** `deploy_deposit_wallet` / `get_expected_deposit_wallet`。在此情况下运行 `deploy-wallet` 会以退出码 **`3`** 报错，并提示升级 SDK 或改走网站。
+`deploy-wallet` 使用仓库内自实现逻辑（对齐 TS `@polymarket/builder-relayer-client`）：
 
-**备选（网站）**：在 SDK 未就绪或你更习惯图形界面时，仍可在 [polymarket.com](https://polymarket.com) 用同一 EOA 登录/注册，由平台部署 Deposit Wallet，并在 **Settings** 复制地址到 `POLYMARKET_DEPOSIT_WALLET`。两种方式二选一，同一私钥应对应同一套链上钱包。
+- **CREATE2 地址推导**：`deposit_wallet_derive.py`（与 TS `deriveDepositWalletAddress` 一致）
+- **Relayer HTTP**：`relayer_http.py`（`GET /deployed?type=WALLET`、`POST /submit` 提交 `WALLET-CREATE`、轮询交易状态）
+- **Builder 鉴权**：`py-builder-signing-sdk`（`POLY_BUILDER_*` 三件套）
 
-当官方发布支持 Deposit Wallet 的 Python SDK 版本后，升级依赖即可让本命令生效，**无需改** `trade` 的用法：
+**不依赖** PyPI `py-builder-relayer-client` 的 Deposit Wallet 方法。
 
-```bash
-pip install -U py-builder-relayer-client
-```
+**备选（网站）**：仍可在 [polymarket.com](https://polymarket.com) 用同一 EOA 在 **Settings** 复制 Deposit Wallet 地址；与 CLI 二选一即可。
 
 ---
 
@@ -185,7 +185,7 @@ Address     : 0xDEF456...
 
 ### 步骤 2：部署 Deposit Wallet
 
-**方式 A — 命令行（推荐，需 Builder API + 支持 Deposit Wallet 的 SDK 版本）**
+**方式 A — 命令行（推荐，需 Builder API）**
 
 1. 在 `.env` 中配置 `POLYMARKET_PRIVATE_KEY` 以及 `POLY_BUILDER_API_KEY` / `POLY_BUILDER_API_SECRET` / `POLY_BUILDER_PASSPHRASE`（见上文 [`deploy-wallet` 说明](#polymarket-deploy-wallet-说明)）。
 2. 执行：
@@ -200,7 +200,7 @@ polymarket deploy-wallet
 POLYMARKET_DEPOSIT_WALLET=0x...
 ```
 
-**方式 B — 网站（SDK 暂不支持或更习惯网页时）**
+**方式 B — 网站（更习惯网页时）**
 
 1. 访问 [polymarket.com](https://polymarket.com)，用步骤 1 的私钥连接钱包。
 2. 按提示创建账户，平台会部署 Deposit Wallet（ERC-1967 代理）。
@@ -296,8 +296,9 @@ pytest
 
 | 现象 | 排查方向 |
 |------|---------|
-| `deploy-wallet` 退出码 `3`，提示缺少 `get_expected_deposit_wallet` | 当前 `py-builder-relayer-client` 版本过旧，仅支持 Safe；升级 SDK 或改用 polymarket.com **Settings** 获取地址。 |
+| `deploy-wallet` 退出码 `1`，Relayer HTTP 错误 | 检查 Builder 凭证、网络、`POLYMARKET_RELAYER_URL`；确认 Relayer 返回 200。 |
 | `deploy-wallet` 退出码 `2`，提示缺少 Builder 凭证 | 在 `.env` 填写 `POLY_BUILDER_API_KEY` / `POLY_BUILDER_API_SECRET` / `POLY_BUILDER_PASSPHRASE`。 |
+| `deploy-wallet` 退出码 `2`，不支持的 chain_id | 当前支持 Polygon `137` 与 Amoy `80002`。 |
 | `deploy-wallet` 显示 already deployed | 正常：该 EOA 已有 Deposit Wallet；把打印的地址写入 `POLYMARKET_DEPOSIT_WALLET` 即可。 |
 | `--execute requires the following env vars: ...` | 检查 `POLYMARKET_PRIVATE_KEY` 与 `POLYMARKET_DEPOSIT_WALLET`（须先完成步骤 2）。 |
 | 订单 `not enough balance` | pUSD 须在 **Deposit Wallet**；工具下单前会自动 sync CLOB 余额缓存。 |

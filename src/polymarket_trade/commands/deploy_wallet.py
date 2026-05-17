@@ -15,11 +15,7 @@ import json
 import sys
 
 from ..config import Config
-from ..relayer import (
-    DepositWalletAlreadyDeployed,
-    DepositWalletNotSupported,
-    deploy_deposit_wallet,
-)
+from ..relayer import DepositWalletAlreadyDeployed, RelayerApiError, deploy_deposit_wallet
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -72,9 +68,12 @@ def run(args: argparse.Namespace) -> int:
             note="Deposit Wallet already deployed — skipping submission.",
             rc=0,
         )
-    except DepositWalletNotSupported as exc:
+    except RelayerApiError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
-        return 3
+        return 1
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
     except RuntimeError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2

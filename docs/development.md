@@ -10,7 +10,7 @@
 |------|---------|
 | 语言 | Python 3.11+ |
 | CLOB 客户端 | [py-clob-client-v2](https://pypi.org/project/py-clob-client-v2/) `>=1.0.1`：签名、下单、读订单簿、`create_or_derive_api_key`。已原生支持 `SignatureTypeV2.POLY_1271`。 |
-| Relayer 客户端 | [py-builder-relayer-client](https://pypi.org/project/py-builder-relayer-client/) `>=0.0.1`。**`deploy-wallet` 的实现目标**：使用该库（或对 Relayer 的等价封装）调用 **`WALLET-CREATE`** / 官方文档中的 Deposit Wallet 部署接口。若当前 PyPI 版本仍不完整，应选择与 [Polymarket 文档](https://docs.polymarket.com) 一致的升级版本或直接对接 HTTP，直至 **`polymarket deploy-wallet`** 可用；在这之前代码可保留明确报错占位。详见 §3.5。 |
+| Relayer（Deposit Wallet） | 自实现：[`relayer_http.py`](../src/polymarket_trade/relayer_http.py) + [`deposit_wallet_derive.py`](../src/polymarket_trade/deposit_wallet_derive.py) + [`py-builder-signing-sdk`](https://pypi.org/project/py-builder-signing-sdk/)（Builder HMAC 鉴权）。对齐 TS `@polymarket/builder-relayer-client` 的 `deriveDepositWalletAddress` / `deployDepositWallet`，**不依赖** PyPI `py-builder-relayer-client` 的 Deposit Wallet API。详见 §3.5。 |
 | 私钥工具 | [eth-account](https://pypi.org/project/eth-account/)：`keygen` 子命令使用。 |
 | 元数据 | Polymarket **Gamma API**（public，无需认证）拉取 Event、Market、token_id 等。 |
 | 链 | Polygon PoS（chain_id = 137）；账户需具备 pUSD 与 Deposit Wallet 合约 allowance。 |
@@ -34,6 +34,10 @@ polymarket_trade/
 │   ├── deploy_wallet.py  ← polymarket deploy-wallet（Builder Relayer → WALLET-CREATE）
 │   └── trade.py          ← polymarket trade
 ├── config.py             ← 从 .env 读取，signature_type 固定为 3
+├── relayer_contracts.py  ← 每链 Deposit Wallet factory / implementation
+├── deposit_wallet_derive.py ← CREATE2 地址推导（对齐 TS derive.ts）
+├── relayer_http.py       ← Relayer REST：/deployed、/submit、/transaction
+├── relayer.py            ← deploy-wallet 编排
 ├── clob.py               ← 构造 ClobClient v2；动态 create_or_derive_api_key
 ├── event_resolver.py     ← URL/slug → Event 元数据（Gamma API）
 ├── orderbook.py          ← token_id → best ask
@@ -99,10 +103,9 @@ polymarket = "polymarket_trade.cli:main"
 
 ### 3.3 `commands/deploy_wallet.py` — 部署 Deposit Wallet
 
-- **职责**：读取 `POLYMARKET_PRIVATE_KEY`（可选链 ID 等与 `Config`/Relayer builder 对齐的变量），通过 Builder Relayer 提交 **`WALLET-CREATE`**（或文档所述等价操作），阻塞至成功或可判定失败为止。
-- **预期依赖形态**（以实现时官方 SDK 为准）：如 `deploy_deposit_wallet(...)`、`get_expected_deposit_wallet(...)`（名称以库为准）；先 **dry / expected** 再 **submit** 有助于在发送前对用户展示将部署到的地址。
-- **输出与安全**：Deposit Wallet 地址打印到 stdout；**不得**日志输出私钥、Relayer Bearer token。
-- **`trade` 解耦**：不修改 `.env` 文件（可由用户脚本包装）；不向 `trade` 注入隐含部署分支。
+- **职责**：调用 [`relayer.deploy_deposit_wallet`](../src/polymarket_trade/relayer.py)：先 CREATE2 推导地址 → `GET /deployed?type=WALLET` → `POST /submit`（`WALLET-CREATE`）→ 轮询 `STATE_MINED` / `STATE_CONFIRMED`。
+- **输出与安全**：Deposit Wallet 地址打印到 stdout；**不得**日志输出私钥、Builder secret。
+- **`trade` 解耦**：不修改 `.env`；`trade` 不触发部署。
 
 ### 3.4 `clob.py` — 动态派生 API Key + 构造 v2 ClobClient
 
@@ -116,19 +119,25 @@ polymarket = "polymarket_trade.cli:main"
 
 credentials 仅在内存中流转，不写磁盘，不进日志。
 
-### 3.5 `deploy-wallet` vs Relayer：`WALLET-CREATE` 接入说明
+### 3.5 `deploy-wallet`：自实现 Relayer `WALLET-CREATE`（对齐 TS SDK）
 
-历史上部分 PyPI 发行版只见 `deploy()` / `get_expected_safe()` 等 Safe 路径；Deposit Wallet（ERC-1967 proxy）需要使用官方文档中为 **deposit wallet / builder relay** 描述的 API（名称可能是 `deploy_deposit_wallet`、`get_expected_deposit_wallet`，以实际 SDK 为准），或 **直接对照 Polymarket 文档手写 Relayer REST**。
+PyPI `py-builder-relayer-client` 0.0.1 仅含 Safe API；本仓库在以下模块**按 TS `@polymarket/builder-relayer-client` `main` 分支移植**：
 
-实现检查清单：
+| 模块 | 对应 TS |
+|------|---------|
+| `deposit_wallet_derive.py` | `deriveDepositWallet` / `initCodeHashERC1967` |
+| `relayer_contracts.py` | `src/config/index.ts` 中 `DepositWalletContracts` |
+| `relayer_http.py` | `deployDepositWallet`、`getDeployed(..., "WALLET")`、`pollUntilState` |
+| `relayer.py` | 编排 + 幂等（已部署则 `DepositWalletAlreadyDeployed`） |
 
-1. **版本**：选定 PyPI `py-builder-relayer-client`（或等价包）中已包含 Deposit Wallet 相关方法或可用的 OpenAPI；在 `pyproject.toml` 中提高版本下界并做好变更说明。
-2. **签名与鉴权**：与现有 builder 密钥 / EIP-712 头（若文档要求）一致；不向 stdout 之外的通道泄露 secret。
-3. **幂等**：若链上已存在该 owner 对应的 Deposit Wallet，应 **报错退出或打印同一地址**，避免无谓重复交易（语义与文案在实现中固定下来）。
-4. **与 Safe 共存**：请勿复用 Safe 的 `deploy()` 代码路径误以为即为 Deposit Wallet——两者合约形态与 Relayer payload 均不同。
-5. **`trade` 不变**：接入完成后 `build_authenticated_clob()` 仍为 `POLYMARKET_PRIVATE_KEY` + `POLYMARKET_DEPOSIT_WALLET` + `POLY_1271`。
+要点：
 
-备选路径：用户仍可仅在 **polymarket.com** 完成一次性部署，`deploy-wallet` 为自动化等价物。
+1. **POST `/submit` 签名体**：`json.dumps(payload, separators=(",", ":"))` 与 TS `JSON.stringify` 一致，**禁止**使用 Python `str(dict)`。
+2. **轮询终态**：`STATE_MINED`、`STATE_CONFIRMED`（非 `STATE_EXECUTED`）。
+3. **`WALLET-CREATE` 无用户 EIP-712 签名**；仅需 Builder API HMAC + `from`（EOA owner）。
+4. **本期未实现** `executeDepositWalletBatch`（`WALLET` 批次）；approve / 充值仍建议在 polymarket.com 完成。
+
+备选：用户仍可在 **polymarket.com Settings** 复制已部署地址。
 
 ### 3.6 `event_resolver.py` — Event 元数据
 
@@ -340,7 +349,7 @@ polymarket trade
 [project]
 dependencies = [
     "py-clob-client-v2>=1.0.1",
-    "py-builder-relayer-client>=0.0.1",
+    "py-builder-signing-sdk>=0.0.1",
     "eth-account>=0.13",
     "httpx>=0.27",
     "python-dotenv>=1.0",
@@ -400,3 +409,4 @@ pip install -e ".[dev]"
 | 0.2 | 2026-05-17 | 迁移至 POLY_1271 Deposit Wallet；API Key 动态派生；重构为多命令 CLI（`polymarket keygen / trade`）；更新 SDK 为 v2；移除旧版变量 |
 | 0.3 | 2026-05-17 | 落地实现：包重命名 `polymarket_event_buy → polymarket_trade`；明确 Deposit Wallet 部署暂走 polymarket.com（Python SDK 0.0.1 限制）；补充「从零到第一笔交易」六步流程；新增 `tests/test_keygen.py`、`tests/test_config.py` |
 | 0.4 | 2026-05-17 | 规划 **`polymarket deploy-wallet`**：架构树、`cli` 注册、Relayer `WALLET-CREATE` 接入清单（§3.5）；用户手册步骤 2 以 CLI 为首选；环境与 CLI §6/§8、测试与安全说明同步；不与 `trade` 耦合 |
+| 0.5 | 2026-05-17 | 落地自实现：`deposit_wallet_derive`、`relayer_http`、`relayer_contracts`；移除对 PyPI `py-builder-relayer-client` Deposit Wallet API 的依赖 |
