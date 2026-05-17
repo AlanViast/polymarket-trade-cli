@@ -13,6 +13,7 @@ class TradingContracts:
     ctf: str
     ctf_exchange: str
     neg_risk_ctf_exchange: str
+    neg_risk_adapter: str
     ctf_collateral_adapter: str
     neg_risk_ctf_collateral_adapter: str
 
@@ -26,6 +27,9 @@ CHAIN_TRADING: dict[int, TradingContracts] = {
         ),
         neg_risk_ctf_exchange=to_checksum_address(
             "0xe2222d279d744050d28e00520010520000310F59"
+        ),
+        neg_risk_adapter=to_checksum_address(
+            "0xd91E80cF2E7be2e162c6513ceD06f1dD0dA35296"
         ),
         ctf_collateral_adapter=to_checksum_address(
             "0xAdA100Db00Ca00073811820692005400218FcE1f"

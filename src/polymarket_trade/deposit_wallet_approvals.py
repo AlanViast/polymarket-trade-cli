@@ -60,15 +60,17 @@ def _set_approval_for_all_call(ctf: str, operator: str) -> DepositWalletCall:
 
 
 def build_all_approval_calls(contracts: TradingContracts) -> list[DepositWalletCall]:
-    """Return seven approval calls for full CLOB / CTF trading on Polygon."""
+    """Return approval calls for full CLOB / CTF / neg-risk trading on Polygon."""
     p = contracts.pusd
     c = contracts.ctf
     return [
         _approve_call(p, contracts.ctf),
         _approve_call(p, contracts.ctf_exchange),
         _approve_call(p, contracts.neg_risk_ctf_exchange),
+        _approve_call(p, contracts.neg_risk_adapter),
         _approve_call(p, contracts.ctf_collateral_adapter),
         _approve_call(p, contracts.neg_risk_ctf_collateral_adapter),
         _set_approval_for_all_call(c, contracts.ctf_exchange),
         _set_approval_for_all_call(c, contracts.neg_risk_ctf_exchange),
+        _set_approval_for_all_call(c, contracts.neg_risk_adapter),
     ]

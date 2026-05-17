@@ -58,7 +58,7 @@ Address     : 0xDEF456...
 - **前置条件**：`POLYMARKET_PRIVATE_KEY` 及 Builder 三件套；`POLYMARKET_DEPOSIT_WALLET` 执行前不必填写。
 - **行为**：
   1. 若未部署：提交 **`WALLET-CREATE`** 并等待确认（可 `--no-wait`）。
-  2. 除非 `--skip-approvals`：在 Polygon（`137`）上提交 **一条 `WALLET` 批次**，合并 7 笔 `approve` / `setApprovalForAll`（pUSD、CTF Exchange、neg-risk Exchange、Collateral Adapter）。
+  2. 除非 `--skip-approvals`：在 Polygon（`137`）上提交 **一条 `WALLET` 批次**，合并 9 笔 `approve` / `setApprovalForAll`（含 Neg Risk Adapter）。
   3. 打印 Deposit Wallet 地址及部署/授权交易 ID；提示写入 `POLYMARKET_DEPOSIT_WALLET`。
 - **幂等**：若已部署，**不重复** `WALLET-CREATE`，但 **默认仍提交** 授权批次（与网站首次交易等价，链上重复授权通常安全）。
 - **与网站路径的关系**：Relayer/SDK 不可用或用户偏好图形界面时，仍可在 polymarket.com 用同一 EOA 完成等价部署并于 **Settings** 复制地址；代码路径与网站路径 **二选一**。

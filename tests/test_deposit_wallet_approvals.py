@@ -15,20 +15,20 @@ def test_build_all_approval_calls_count_and_selectors():
     contracts = get_trading_contracts(137)
     assert contracts is not None
     calls = build_all_approval_calls(contracts)
-    assert len(calls) == 7
+    assert len(calls) == 9
     for call in calls:
         assert call.value == "0"
         assert call.data.startswith("0x")
 
     approve_calls = [c for c in calls if c.data.startswith(f"0x{_APPROVE_SELECTOR}")]
-    assert len(approve_calls) == 5
+    assert len(approve_calls) == 6
     for call in approve_calls:
         assert call.target == contracts.pusd
 
     erc1155_calls = [
         c for c in calls if c.data.startswith(f"0x{_SET_APPROVAL_SELECTOR}")
     ]
-    assert len(erc1155_calls) == 2
+    assert len(erc1155_calls) == 3
     for call in erc1155_calls:
         assert call.target == contracts.ctf
 
@@ -42,6 +42,7 @@ def test_approve_spender_addresses_present():
         contracts.ctf,
         contracts.ctf_exchange,
         contracts.neg_risk_ctf_exchange,
+        contracts.neg_risk_adapter,
         contracts.ctf_collateral_adapter,
         contracts.neg_risk_ctf_collateral_adapter,
     ):

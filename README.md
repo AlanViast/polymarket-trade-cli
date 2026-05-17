@@ -39,7 +39,7 @@ trade --execute  →  用 Deposit Wallet 下单
 `deploy-wallet` 用你在 `.env` 里配置的 **EOA 私钥**（`POLYMARKET_PRIVATE_KEY`），向 Polymarket **Builder Relayer** 依次：
 
 1. 如需则提交 **`WALLET-CREATE`**，在 Polygon 上部署 **Deposit Wallet**（ERC-1967 代理）。
-2. 提交 **一条 `WALLET` 批次**，合并 7 笔标准授权（pUSD `approve` + CTF `setApprovalForAll`，覆盖标准 / neg-risk Exchange 与 Collateral Adapter）。
+2. 提交 **一条 `WALLET` 批次**，合并 9 笔标准授权（pUSD `approve` + CTF `setApprovalForAll`，覆盖标准 / neg-risk Exchange、Neg Risk Adapter 与 Collateral Adapter）。
 
 钱包已部署时仍会默认提交授权批次（可用 `--skip-approvals` 跳过）。成功后把 **Deposit Wallet 地址** 写入 `POLYMARKET_DEPOSIT_WALLET`，即可 `trade --execute` / `pick` 下单。
 
@@ -154,7 +154,7 @@ Deposit Wallet : 0x1234...abcd
 
 - **CREATE2 地址推导**：`deposit_wallet_derive.py`（与 TS `deriveDepositWalletAddress` 一致）
 - **Relayer HTTP**：`relayer_http.py`（`GET /deployed`、`GET /nonce`、`POST /submit` 的 `WALLET-CREATE` 与 `WALLET` 批次、轮询）
-- **授权批次**：`trading_contracts.py`、`deposit_wallet_approvals.py`、`deposit_wallet_sign.py`（7 笔 approve 合并为一条 `WALLET`）
+- **授权批次**：`trading_contracts.py`、`deposit_wallet_approvals.py`、`deposit_wallet_sign.py`（9 笔授权合并为一条 `WALLET`）
 - **Builder 鉴权**：`py-builder-signing-sdk`（`POLY_BUILDER_*` 三件套）
 
 **不依赖** PyPI `py-builder-relayer-client` 的 Deposit Wallet 方法。

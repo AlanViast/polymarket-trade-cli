@@ -40,7 +40,7 @@ polymarket_trade/
 ├── relayer_http.py       ← Relayer REST：/deployed、/nonce、/submit、/transaction
 ├── relayer.py            ← setup_deposit_wallet 编排
 ├── trading_contracts.py  ← Polygon 交易合约地址（approve 用）
-├── deposit_wallet_approvals.py ← 7 笔 approve / setApprovalForAll calldata
+├── deposit_wallet_approvals.py ← 9 笔 approve / setApprovalForAll calldata
 ├── deposit_wallet_sign.py      ← EIP-712 WALLET batch 签名
 ├── interactive.py      ← 终端编号选择 / 份额输入 / y-n 确认
 ├── clob.py               ← 构造 ClobClient v2；动态 create_or_derive_api_key
@@ -147,7 +147,7 @@ credentials 仅在内存中流转，不写磁盘，不进日志。
 1. **POST `/submit` 签名体**：`json.dumps(payload, separators=(",", ":"))` 与 TS `JSON.stringify` 一致。
 2. **轮询终态**：`STATE_MINED`、`STATE_CONFIRMED`。
 3. **`WALLET-CREATE`**：无用户 EIP-712；仅 Builder HMAC + `from`。
-4. **`WALLET` 批次**：EOA 签 EIP-712 `Batch`（domain `DepositWallet` / v1）；`GET /nonce?type=WALLET`；单笔提交 **7** 条授权（pUSD→CTF/Exchange/Adapter；CTF→Exchange `setApprovalForAll`）。**仅 chain_id=137**；Amoy 跳过授权。
+4. **`WALLET` 批次**：EOA 签 EIP-712 `Batch`（domain `DepositWallet` / v1）；`GET /nonce?type=WALLET`；单笔提交 **9** 条授权（pUSD→CTF/Exchange/Neg Risk Adapter/Collateral Adapter；CTF→Exchange/Adapter `setApprovalForAll`）。**仅 chain_id=137**；Amoy 跳过授权。
 5. **已部署**：不再因已部署而失败；默认仍提交授权（`--skip-approvals` 可跳过）。`deploy_deposit_wallet()` 保留旧语义（已部署则 `DepositWalletAlreadyDeployed`）。
 
 备选：用户仍可在 **polymarket.com Settings** 复制已部署地址。
