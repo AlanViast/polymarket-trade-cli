@@ -36,6 +36,7 @@ def test_defaults_when_env_empty(monkeypatch):
         "POLY_BUILDER_API_KEY",
         "POLY_BUILDER_API_SECRET",
         "POLY_BUILDER_PASSPHRASE",
+        "POLYMARKET_PROXY",
     ]:
         monkeypatch.delenv(key, raising=False)
 
@@ -50,6 +51,13 @@ def test_defaults_when_env_empty(monkeypatch):
     assert cfg.builder_api_key == ""
     assert cfg.builder_api_secret == ""
     assert cfg.builder_passphrase == ""
+    assert cfg.proxy_url is None
+
+
+def test_reads_proxy_url(monkeypatch):
+    _set(monkeypatch, POLYMARKET_PROXY="http://127.0.0.1:7890")
+    cfg = Config.from_env()
+    assert cfg.proxy_url == "http://127.0.0.1:7890"
 
 
 def test_reads_deposit_wallet_and_nonce(monkeypatch):

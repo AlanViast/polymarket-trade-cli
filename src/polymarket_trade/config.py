@@ -39,6 +39,7 @@ class Config:
     builder_api_key: str
     builder_api_secret: str
     builder_passphrase: str
+    proxy_url: str | None
 
     @property
     def signature_type(self) -> int:
@@ -68,4 +69,10 @@ class Config:
             builder_passphrase=os.environ.get(
                 "POLY_BUILDER_PASSPHRASE", ""
             ).strip(),
+            proxy_url=_optional_env("POLYMARKET_PROXY"),
         )
+
+
+def _optional_env(key: str) -> str | None:
+    value = os.environ.get(key, "").strip()
+    return value or None

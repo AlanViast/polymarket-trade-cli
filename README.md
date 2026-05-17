@@ -234,6 +234,9 @@ GAMMA_API_URL=https://gamma-api.polymarket.com
 MIN_PROB=0.80
 MAX_PROB=0.95
 POLYMARKET_API_KEY_NONCE=0
+
+# 可选：访问 Gamma / CLOB / Relayer 时走 HTTP(S) 代理
+# POLYMARKET_PROXY=http://127.0.0.1:7890
 ```
 
 > ⚠ **不需要** `CLOB_API_KEY` / `CLOB_SECRET` / `CLOB_PASS_PHRASE` —— `trade` 会用私钥在运行时派生。

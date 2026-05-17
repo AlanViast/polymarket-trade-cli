@@ -30,6 +30,7 @@ def _cfg() -> Config:
         builder_api_key="key",
         builder_api_secret="secret",
         builder_passphrase="pass",
+        proxy_url=None,
     )
 
 

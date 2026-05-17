@@ -13,6 +13,7 @@ from py_builder_signing_sdk.config import BuilderConfig
 from py_builder_signing_sdk.sdk_types import BuilderApiKeyCreds
 
 from .config import Config
+from .http_client import create_httpx_client
 
 GET_DEPLOYED = "/deployed"
 GET_TRANSACTION = "/transaction"
@@ -66,7 +67,9 @@ class RelayerHttpClient:
         )
         self._builder = BuilderConfig(local_builder_creds=creds)
         self._owns_client = client is None
-        self._client = client or httpx.Client(timeout=60.0)
+        self._client = client or create_httpx_client(
+            60.0, proxy_url=cfg.proxy_url
+        )
 
     def close(self) -> None:
         if self._owns_client:

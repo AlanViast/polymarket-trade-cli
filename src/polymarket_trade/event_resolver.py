@@ -7,8 +7,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-import httpx
-
+from .http_client import create_httpx_client, normalize_proxy_url
 from .types import Event, Market, Outcome
 
 _SLUG_RE = re.compile(
@@ -28,10 +27,17 @@ def parse_slug(url_or_slug: str) -> str:
 class GammaClient:
     """Thin Gamma API client. Only needs the events endpoint for this tool."""
 
-    def __init__(self, base_url: str, timeout: float = 15.0):
+    def __init__(
+        self,
+        base_url: str,
+        timeout: float = 15.0,
+        *,
+        proxy_url: str | None = None,
+    ):
         self.base_url = base_url.rstrip("/")
-        self._client = httpx.Client(
-            timeout=timeout,
+        self._client = create_httpx_client(
+            timeout,
+            proxy_url=normalize_proxy_url(proxy_url),
             headers={"User-Agent": "polymarket-cli/0.2"},
         )
 

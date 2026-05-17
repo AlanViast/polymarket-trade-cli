@@ -54,6 +54,7 @@ def _cfg() -> Config:
         builder_api_key="k",
         builder_api_secret="s",
         builder_passphrase="p",
+        proxy_url=None,
     )
 
 

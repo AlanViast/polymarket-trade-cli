@@ -55,7 +55,7 @@ def run(args: argparse.Namespace) -> int:
     slug = parse_slug(args.slug)
 
     def _fetch_event(s: str) -> Event:
-        with GammaClient(cfg.gamma_api_url) as gamma:
+        with GammaClient(cfg.gamma_api_url, proxy_url=cfg.proxy_url) as gamma:
             return gamma.fetch_event_by_slug(s)
 
     public = build_public_clob(cfg)

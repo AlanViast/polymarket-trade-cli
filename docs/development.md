@@ -278,6 +278,7 @@ render_report(attempts)
 | `MIN_PROB` | `0.80` | 价格过滤下限。 |
 | `MAX_PROB` | `0.95` | 价格过滤上限。 |
 | `POLYMARKET_API_KEY_NONCE` | `0` | CLOB API Key 派生 nonce；同私钥同 nonce 派生结果幂等。 |
+| `POLYMARKET_PROXY` | （空） | 可选 HTTP(S) 代理；作用于 Gamma、CLOB（`py-clob-client-v2`）、Builder Relayer 的出站请求。 |
 
 ### 6.3 已移除变量
 

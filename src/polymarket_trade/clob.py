@@ -13,10 +13,12 @@ from __future__ import annotations
 from typing import Any
 
 from .config import Config, SIGNATURE_TYPE_POLY_1271
+from .http_client import configure_py_clob_http_proxy
 
 
 def build_public_clob(cfg: Config) -> Any:
     """Public, unauthenticated CLOB client (host + chain only)."""
+    configure_py_clob_http_proxy(cfg.proxy_url)
     from py_clob_client_v2 import ClobClient
 
     return ClobClient(host=cfg.clob_api_url, chain_id=cfg.chain_id)
@@ -42,6 +44,7 @@ def build_authenticated_clob(cfg: Config) -> Any:
             "polymarket.com Settings) and copy its address into your .env."
         )
 
+    configure_py_clob_http_proxy(cfg.proxy_url)
     from py_clob_client_v2 import ClobClient
 
     bootstrap = ClobClient(

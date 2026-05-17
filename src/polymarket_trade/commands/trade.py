@@ -87,7 +87,7 @@ def run(args: argparse.Namespace) -> int:
 
     slug = parse_slug(args.event_url)
     print(f"Resolving event slug: {slug}")
-    with GammaClient(cfg.gamma_api_url) as gamma:
+    with GammaClient(cfg.gamma_api_url, proxy_url=cfg.proxy_url) as gamma:
         event = gamma.fetch_event_by_slug(slug)
     print(
         f"Event: {event.title or event.slug} "
