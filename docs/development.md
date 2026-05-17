@@ -32,12 +32,14 @@ polymarket_trade/
 ├── commands/
 │   ├── keygen.py         ← polymarket keygen
 │   ├── deploy_wallet.py  ← polymarket deploy-wallet（Builder Relayer → WALLET-CREATE）
+│   ├── pick.py           ← polymarket pick（交互式单笔下注）
 │   └── trade.py          ← polymarket trade
 ├── config.py             ← 从 .env 读取，signature_type 固定为 3
 ├── relayer_contracts.py  ← 每链 Deposit Wallet factory / implementation
 ├── deposit_wallet_derive.py ← CREATE2 地址推导（对齐 TS derive.ts）
 ├── relayer_http.py       ← Relayer REST：/deployed、/submit、/transaction
 ├── relayer.py            ← deploy-wallet 编排
+├── interactive.py      ← 终端编号选择 / 份额输入 / y-n 确认
 ├── clob.py               ← 构造 ClobClient v2；动态 create_or_derive_api_key
 ├── event_resolver.py     ← URL/slug → Event 元数据（Gamma API）
 ├── orderbook.py          ← token_id → best ask
@@ -80,6 +82,10 @@ keygen_p.set_defaults(func=keygen_cmd.run)
 deploy_p = sub.add_parser("deploy-wallet")
 deploy_wallet_cmd.add_arguments(deploy_p)
 deploy_p.set_defaults(func=deploy_wallet_cmd.run)
+
+pick_p = sub.add_parser("pick")
+pick_cmd.add_arguments(pick_p)
+pick_p.set_defaults(func=pick_cmd.run)
 
 trade_p = sub.add_parser("trade")
 trade_cmd.add_arguments(trade_p)
@@ -410,3 +416,4 @@ pip install -e ".[dev]"
 | 0.3 | 2026-05-17 | 落地实现：包重命名 `polymarket_event_buy → polymarket_trade`；明确 Deposit Wallet 部署暂走 polymarket.com（Python SDK 0.0.1 限制）；补充「从零到第一笔交易」六步流程；新增 `tests/test_keygen.py`、`tests/test_config.py` |
 | 0.4 | 2026-05-17 | 规划 **`polymarket deploy-wallet`**：架构树、`cli` 注册、Relayer `WALLET-CREATE` 接入清单（§3.5）；用户手册步骤 2 以 CLI 为首选；环境与 CLI §6/§8、测试与安全说明同步；不与 `trade` 耦合 |
 | 0.5 | 2026-05-17 | 落地自实现：`deposit_wallet_derive`、`relayer_http`、`relayer_contracts`；移除对 PyPI `py-builder-relayer-client` Deposit Wallet API 的依赖 |
+| 0.6 | 2026-05-17 | 新增 `polymarket pick`：交互式选择 market/outcome、自定义份额、确认后下单；`interactive.py` + 测试 |

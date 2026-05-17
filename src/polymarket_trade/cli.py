@@ -4,6 +4,7 @@ Subcommands:
     polymarket keygen          generate a new private key offline
     polymarket deploy-wallet   deploy a Deposit Wallet via Builder Relayer
     polymarket trade ...       POLY_1271 bulk event buy
+    polymarket pick <slug>     interactive single-market buy
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import argparse
 
 from .commands import deploy_wallet as deploy_wallet_cmd
 from .commands import keygen as keygen_cmd
+from .commands import pick as pick_cmd
 from .commands import trade as trade_cmd
 
 
@@ -42,6 +44,13 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     trade_cmd.add_arguments(trade_parser)
     trade_parser.set_defaults(func=trade_cmd.run)
+
+    pick_parser = subparsers.add_parser(
+        "pick",
+        help="Interactively pick a market/outcome and buy shares.",
+    )
+    pick_cmd.add_arguments(pick_parser)
+    pick_parser.set_defaults(func=pick_cmd.run)
 
     return parser
 

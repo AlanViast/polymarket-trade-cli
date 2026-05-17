@@ -31,6 +31,7 @@
 | `polymarket keygen` | 离线生成新的以太坊私钥与对应地址，输出到终端（不写磁盘）。 |
 | `polymarket deploy-wallet` | 使用与 `trade` 相同的 EOA 私钥，通过 Builder Relayer 发起 **`WALLET-CREATE`**，在链上部署 **Deposit Wallet**（ERC-1967 代理）；将得到的合约地址提示用户写入 `POLYMARKET_DEPOSIT_WALLET`。 |
 | `polymarket trade` | 针对指定 Event 执行批量下单（原 `polymarket-event-buy` 功能）。 |
+| `polymarket pick` | 交互式：输入 Event slug，终端选择 Market 与 Outcome，输入份额后确认下单。 |
 
 后续功能（如余额查询、历史订单等）可继续新增子命令，无需重构顶层工具。
 
@@ -69,7 +70,24 @@ Address     : 0xDEF456...
 polymarket deploy-wallet
 ```
 
-### 3.3 `trade` 子命令
+### 3.3 `pick` 子命令（交互式单笔下注）
+
+- **输入**：Event slug 或 polymarket URL（位置参数）。
+- **流程**：
+  1. 通过 Gamma API 拉取 Event，列出 **可交易** Market（`active` 且未 `closed`/`archived`）。
+  2. 用户在终端按编号选择 **一个** Market。
+  3. 展示该 Market 各 Outcome 及 CLOB **卖一价**；用户选择一侧（无卖盘的一侧不可选）。
+  4. 用户输入 **买入份额**（`Decimal`，须大于 0；若存在 `minimum_order_size` 则不得低于该值）。
+  5. 打印订单预览（含名义金额 `size × best_ask`），**y/n 确认** 后下单；取消则不下单。
+- **与 `trade` 的差异**：不应用 §5.3 的 [0.80, 0.95] 区间过滤；不限制每 Market 1 share；每次仅下一笔订单。
+- **定价**：限价 = 确认时刻的 **best ask**（GTC），与 `trade` 执行器一致。
+
+```
+polymarket pick nba-phi-nyk-2026-05-06
+polymarket pick <slug> --api-key-nonce 1
+```
+
+### 3.4 `trade` 子命令
 
 针对指定 Event 批量下单，详见第 5 节功能需求。主要参数：
 
