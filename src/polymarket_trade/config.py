@@ -42,6 +42,7 @@ class Config:
     builder_passphrase: str
     proxy_url: str | None
     clob_creds_file: str
+    polygon_rpc_url: str | None = None
 
     @property
     def signature_type(self) -> int:
@@ -79,6 +80,7 @@ class Config:
                 "POLYMARKET_CLOB_CREDS_FILE", ""
             ).strip()
             or ".polymarket/clob_credentials.json",
+            polygon_rpc_url=_optional_env("POLYGON_RPC_URL"),
         )
 
 

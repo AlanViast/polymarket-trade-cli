@@ -74,6 +74,12 @@ class RedeemPositionResult:
     transaction_hash: str | None
 
 
+@dataclass(frozen=True)
+class TransferResult:
+    transaction_id: str | None
+    transaction_hash: str | None
+
+
 @dataclass
 class TradeAttempt:
     market_id: str

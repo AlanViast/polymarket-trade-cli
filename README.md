@@ -19,6 +19,8 @@
 | `polymarket pick <slug>` | 交互式选择 Market / Outcome 并买入指定份额 | 下单时需私钥 / 是 |
 | `polymarket positions` | 列出持仓；已结算用 redeem，未结算用 CLOB 卖出 | 是 / 是 |
 | `polymarket positions --list-only` | 仅列出持仓（含 REDEEM / SELL 标记），不操作 | 是 / 是 |
+| `polymarket withdraw --to-owner --all` | 将 Deposit Wallet 的 pUSD 转回 owner EOA | 是 / 是 |
+| `polymarket withdraw --to <ADDR> --amount <N>` | 将指定数量 pUSD 转到任意地址 | 是 / 是 |
 
 命令之间的关系：
 
@@ -326,6 +328,33 @@ polymarket positions --list-only
 流程：列出所有 `size > 0` 的持仓 → 输入编号（`0` 退出）→ 若 `REDEEM` 则确认后提交链上赎回；若 `SELL` 则选择份额 → 预览 → **y/n 确认后下单**。
 
 可选环境变量：`DATA_API_URL`（默认 `https://data-api.polymarket.com`）。
+
+---
+
+## 资金转出（`withdraw`）
+
+把 Deposit Wallet 内的 **pUSD** 通过 Builder Relayer 的 `WALLET` 批次转出。链上动作是 pUSD 的 `transfer(address,uint256)`（6 位小数）；不需要任何额外授权。
+
+```bash
+# 把全部 pUSD 转回 owner EOA（POLYMARKET_PRIVATE_KEY 派生地址）
+polymarket withdraw --to-owner --all
+
+# 把指定数量转到任意地址
+polymarket withdraw --to 0xRecipient... --amount 25.5
+
+# 跳过交互式确认（适合脚本化）
+polymarket withdraw --to-owner --amount 1 --yes
+```
+
+前置条件与 redeem 相同：`POLYMARKET_PRIVATE_KEY`、`POLYMARKET_DEPOSIT_WALLET`、`POLY_BUILDER_API_KEY`、`POLY_BUILDER_API_SECRET`、`POLY_BUILDER_PASSPHRASE`、`POLYMARKET_RELAYER_URL`，且 `POLYMARKET_CHAIN_ID=137`。
+
+`--all` 默认通过 CLOB 的 `get_balance_allowance` 读取余额；若同时配置可选的 `POLYGON_RPC_URL`，则改为直接调用 `pUSD.balanceOf` 的 `eth_call`，以避免 CLOB 缓存因未结订单而偏低。
+
+注意：
+
+- 转到 owner EOA 后，资金不再属于 Deposit Wallet，CLOB 不会把它计入买入力。
+- 大额转出前请确认没有未完成的 CLOB 挂单。
+- 本期暂不支持跨链桥提现（参见 Polymarket bridge withdraw 文档）。
 
 ---
 

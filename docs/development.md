@@ -33,8 +33,9 @@ polymarket_trade/
 │   ├── keygen.py         ← polymarket keygen
 │   ├── deploy_wallet.py  ← polymarket deploy-wallet（WALLET-CREATE + WALLET 授权批次）
 │   ├── pick.py           ← polymarket pick（交互式单笔下注）
-│   ├── positions.py      ← polymarket positions（持仓列表与卖出）
-│   └── trade.py          ← polymarket trade
+│   ├── positions.py      ← polymarket positions（持仓列表、卖出与 redeem）
+│   ├── trade.py          ← polymarket trade
+│   └── withdraw.py       ← polymarket withdraw（pUSD 转出）
 ├── positions_api.py      ← Data API GET /positions
 ├── config.py             ← 从 .env 读取，signature_type 固定为 3
 ├── relayer_contracts.py  ← 每链 Deposit Wallet factory / implementation
@@ -43,6 +44,9 @@ polymarket_trade/
 ├── relayer.py            ← setup_deposit_wallet 编排
 ├── trading_contracts.py  ← Polygon 交易合约地址（approve 用）
 ├── deposit_wallet_approvals.py ← 11 笔 approve / setApprovalForAll calldata
+├── deposit_wallet_redeem.py    ← redeemPositions calldata（CTF / NegRisk adapters）
+├── deposit_wallet_transfers.py ← pUSD transfer calldata（withdraw 用）
+├── wallet_balance.py            ← CLOB / 可选 RPC 读取 Deposit Wallet 余额
 ├── deposit_wallet_sign.py      ← EIP-712 WALLET batch 签名
 ├── interactive.py      ← 终端编号选择 / 份额输入 / y-n 确认
 ├── clob.py               ← 构造 ClobClient v2；动态 create_or_derive_api_key

@@ -6,6 +6,7 @@ Subcommands:
     polymarket trade ...       POLY_1271 bulk event buy
     polymarket pick <slug>     interactive single-market buy
     polymarket positions       list positions and sell shares
+    polymarket withdraw        transfer pUSD out of the deposit wallet
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from .commands import keygen as keygen_cmd
 from .commands import pick as pick_cmd
 from .commands import positions as positions_cmd
 from .commands import trade as trade_cmd
+from .commands import withdraw as withdraw_cmd
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -60,6 +62,13 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     positions_cmd.add_arguments(positions_parser)
     positions_parser.set_defaults(func=positions_cmd.run)
+
+    withdraw_parser = subparsers.add_parser(
+        "withdraw",
+        help="Transfer pUSD out of the Deposit Wallet via a WALLET batch.",
+    )
+    withdraw_cmd.add_arguments(withdraw_parser)
+    withdraw_parser.set_defaults(func=withdraw_cmd.run)
 
     return parser
 

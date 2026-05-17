@@ -7,8 +7,9 @@ from dataclasses import dataclass
 from typing import Callable, Optional
 
 from .config import Config
-from .deposit_wallet_approvals import build_all_approval_calls
+from .deposit_wallet_approvals import DepositWalletCall, build_all_approval_calls
 from .deposit_wallet_redeem import build_redeem_call
+from .deposit_wallet_transfers import build_pusd_transfer_call
 from .deposit_wallet_derive import derive_deposit_wallet
 from .deposit_wallet_sign import build_wallet_batch_payload, sign_deposit_wallet_batch
 from .relayer_contracts import get_deposit_wallet_contracts
@@ -20,7 +21,7 @@ from .relayer_http import (
     owner_address_from_private_key,
 )
 from .trading_contracts import get_trading_contracts
-from .types import Position, RedeemPositionResult
+from .types import Position, RedeemPositionResult, TransferResult
 
 DEFAULT_BATCH_DEADLINE_SEC = 600
 
@@ -82,32 +83,22 @@ def _require_deploy_wallet_config(cfg: Config) -> None:
         raise RuntimeError("POLYMARKET_RELAYER_URL is required for deploy-wallet.")
 
 
-def approve_deposit_wallet(
+def _submit_wallet_batch(
     cfg: Config,
     *,
     wallet_address: str,
-    wait: bool = True,
-    poll_states: tuple[str, ...] = (STATE_MINED, STATE_CONFIRMED),
-    fail_state: str = STATE_FAILED,
-    max_polls: int = 60,
-    poll_frequency_ms: int = 2000,
-    deadline_sec: int = DEFAULT_BATCH_DEADLINE_SEC,
-    client: RelayerHttpClient | None = None,
+    calls: list[DepositWalletCall],
+    wait: bool,
+    poll_states: tuple[str, ...],
+    fail_state: str,
+    max_polls: int,
+    poll_frequency_ms: int,
+    deadline_sec: int,
+    client: RelayerHttpClient | None,
 ) -> tuple[Optional[str], Optional[str]]:
-    """Submit a single ``WALLET`` batch with all standard token approvals.
-
-    Returns ``(transaction_id, transaction_hash)``.
-    """
-    trading = get_trading_contracts(cfg.chain_id)
-    if trading is None:
-        raise ValueError(
-            f"Token approvals are not configured for chain_id={cfg.chain_id}. "
-            "Use Polygon mainnet (137) or pass --skip-approvals."
-        )
-
+    """Sign and submit a single ``WALLET`` batch, optionally polling for state."""
     owner = owner_address_from_private_key(cfg.private_key)
     wallet_contracts = get_deposit_wallet_contracts(cfg.chain_id)
-    calls = build_all_approval_calls(trading)
     deadline = str(int(time.time()) + deadline_sec)
 
     owns_client = client is None
@@ -150,6 +141,44 @@ def approve_deposit_wallet(
             relayer.close()
 
 
+def approve_deposit_wallet(
+    cfg: Config,
+    *,
+    wallet_address: str,
+    wait: bool = True,
+    poll_states: tuple[str, ...] = (STATE_MINED, STATE_CONFIRMED),
+    fail_state: str = STATE_FAILED,
+    max_polls: int = 60,
+    poll_frequency_ms: int = 2000,
+    deadline_sec: int = DEFAULT_BATCH_DEADLINE_SEC,
+    client: RelayerHttpClient | None = None,
+) -> tuple[Optional[str], Optional[str]]:
+    """Submit a single ``WALLET`` batch with all standard token approvals.
+
+    Returns ``(transaction_id, transaction_hash)``.
+    """
+    trading = get_trading_contracts(cfg.chain_id)
+    if trading is None:
+        raise ValueError(
+            f"Token approvals are not configured for chain_id={cfg.chain_id}. "
+            "Use Polygon mainnet (137) or pass --skip-approvals."
+        )
+
+    calls = build_all_approval_calls(trading)
+    return _submit_wallet_batch(
+        cfg,
+        wallet_address=wallet_address,
+        calls=calls,
+        wait=wait,
+        poll_states=poll_states,
+        fail_state=fail_state,
+        max_polls=max_polls,
+        poll_frequency_ms=poll_frequency_ms,
+        deadline_sec=deadline_sec,
+        client=client,
+    )
+
+
 def redeem_position(
     cfg: Config,
     position: Position,
@@ -180,52 +209,71 @@ def redeem_position(
     if not wallet:
         raise RuntimeError("POLYMARKET_DEPOSIT_WALLET is required to redeem positions.")
 
-    owner = owner_address_from_private_key(cfg.private_key)
-    wallet_contracts = get_deposit_wallet_contracts(cfg.chain_id)
-    calls = [build_redeem_call(position, trading)]
-    deadline = str(int(time.time()) + deadline_sec)
+    transaction_id, transaction_hash = _submit_wallet_batch(
+        cfg,
+        wallet_address=wallet,
+        calls=[build_redeem_call(position, trading)],
+        wait=wait,
+        poll_states=poll_states,
+        fail_state=fail_state,
+        max_polls=max_polls,
+        poll_frequency_ms=poll_frequency_ms,
+        deadline_sec=deadline_sec,
+        client=client,
+    )
+    return RedeemPositionResult(
+        transaction_id=transaction_id,
+        transaction_hash=transaction_hash,
+    )
 
-    owns_client = client is None
-    relayer = client or _default_factory(cfg)
-    try:
-        nonce = relayer.get_wallet_nonce(owner)
-        signature = sign_deposit_wallet_batch(
-            cfg.private_key,
-            chain_id=cfg.chain_id,
-            wallet_address=wallet,
-            nonce=nonce,
-            deadline=deadline,
-            calls=calls,
-        )
-        payload = build_wallet_batch_payload(
-            from_address=owner,
-            factory=wallet_contracts.factory,
-            wallet_address=wallet,
-            nonce=nonce,
-            deadline=deadline,
-            signature=signature,
-            calls=calls,
-        )
-        resp = relayer.submit_wallet_batch(payload)
-        transaction_id = resp.transaction_id or None
-        transaction_hash = resp.transaction_hash
 
-        if wait and transaction_id:
-            relayer.poll_until_state(
-                transaction_id,
-                states=poll_states,
-                fail_state=fail_state,
-                max_polls=max_polls,
-                poll_frequency_ms=poll_frequency_ms,
-            )
+def transfer_pusd(
+    cfg: Config,
+    *,
+    to: str,
+    amount_raw: int,
+    wallet_address: str | None = None,
+    wait: bool = True,
+    poll_states: tuple[str, ...] = (STATE_MINED, STATE_CONFIRMED),
+    fail_state: str = STATE_FAILED,
+    max_polls: int = 60,
+    poll_frequency_ms: int = 2000,
+    deadline_sec: int = DEFAULT_BATCH_DEADLINE_SEC,
+    client: RelayerHttpClient | None = None,
+) -> TransferResult:
+    """Transfer pUSD from the Deposit Wallet via a single ``WALLET`` batch."""
+    _require_deploy_wallet_config(cfg)
 
-        return RedeemPositionResult(
-            transaction_id=transaction_id,
-            transaction_hash=transaction_hash,
+    trading = get_trading_contracts(cfg.chain_id)
+    if trading is None:
+        raise ValueError(
+            f"pUSD transfers are not configured for chain_id={cfg.chain_id}. "
+            "Use Polygon mainnet (137)."
         )
-    finally:
-        if owns_client:
-            relayer.close()
+
+    wallet = wallet_address or cfg.deposit_wallet
+    if not wallet:
+        raise RuntimeError("POLYMARKET_DEPOSIT_WALLET is required to transfer pUSD.")
+
+    if to.lower() == wallet.lower():
+        raise ValueError("refusing to transfer pUSD to the Deposit Wallet itself.")
+
+    transaction_id, transaction_hash = _submit_wallet_batch(
+        cfg,
+        wallet_address=wallet,
+        calls=[build_pusd_transfer_call(trading, to=to, amount_raw=amount_raw)],
+        wait=wait,
+        poll_states=poll_states,
+        fail_state=fail_state,
+        max_polls=max_polls,
+        poll_frequency_ms=poll_frequency_ms,
+        deadline_sec=deadline_sec,
+        client=client,
+    )
+    return TransferResult(
+        transaction_id=transaction_id,
+        transaction_hash=transaction_hash,
+    )
 
 
 def setup_deposit_wallet(

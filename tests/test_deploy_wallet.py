@@ -78,7 +78,7 @@ class _FakeRelayerHttp:
         self.approve_submitted = True
         assert payload["type"] == "WALLET"
         assert payload["depositWalletParams"]["depositWallet"] == self._expected
-        assert len(payload["depositWalletParams"]["calls"]) == 9
+        assert len(payload["depositWalletParams"]["calls"]) == 11
         return SubmitResponse(
             transaction_id="tx-approve-1",
             transaction_hash="0xapprove",

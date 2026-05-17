@@ -32,7 +32,8 @@
 | `polymarket deploy-wallet` | 通过 Builder Relayer 部署 **Deposit Wallet**（`WALLET-CREATE`），并默认提交一条 **`WALLET` 批次**完成标准 token 授权；提示用户写入 `POLYMARKET_DEPOSIT_WALLET`。 |
 | `polymarket trade` | 针对指定 Event 执行批量下单（原 `polymarket-event-buy` 功能）。 |
 | `polymarket pick` | 交互式：输入 Event slug，终端选择 Market 与 Outcome，输入份额后确认下单。 |
-| `polymarket positions` | 列出 Deposit Wallet 持仓；可选全部或按份额部分卖出（FOK @ best bid）。 |
+| `polymarket positions` | 列出 Deposit Wallet 持仓；可选全部或按份额部分卖出（FOK @ best bid），已结算仓位走 `redeemPositions`。 |
+| `polymarket withdraw` | 通过 Builder Relayer 的 `WALLET` 批次将 Deposit Wallet 的 pUSD 转到 owner EOA 或任意地址。 |
 
 后续功能（如历史订单查询等）可继续新增子命令，无需重构顶层工具。
 
@@ -270,7 +271,7 @@ polymarket trade --event-url <URL> --execute --api-key-nonce 1
 - Web UI、定时任务、跨 Event 批量扫描。
 - 基于回测的收益归因与 PnL 面板。
 - 自动对冲或组合策略。
-- Deposit Wallet 充值/提现子命令。
+- Deposit Wallet 充值子命令；跨链桥提现（`bridge/withdraw`）；`CollateralOfframp.unwrap` 解包 pUSD 为 USDC.e。
 - 余额查询子命令。
 
 ---
