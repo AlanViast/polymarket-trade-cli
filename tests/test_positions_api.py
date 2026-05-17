@@ -33,6 +33,8 @@ def test_fetch_open_positions_parses_and_filters(monkeypatch):
             "avgPrice": 0.59,
             "curPrice": 0.585,
             "negativeRisk": True,
+            "redeemable": True,
+            "outcomeIndex": 0,
         },
     ]
 
@@ -66,6 +68,9 @@ def test_fetch_open_positions_parses_and_filters(monkeypatch):
     assert p.avg_price == Decimal("0.59")
     assert p.cur_price == Decimal("0.585")
     assert p.negative_risk is True
+    assert p.redeemable is True
+    assert p.outcome_index == 0
+    assert p.exit_action == "REDEEM"
 
 
 def test_fetch_open_positions_rejects_non_list(monkeypatch):

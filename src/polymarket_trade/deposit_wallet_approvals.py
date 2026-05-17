@@ -73,4 +73,6 @@ def build_all_approval_calls(contracts: TradingContracts) -> list[DepositWalletC
         _set_approval_for_all_call(c, contracts.ctf_exchange),
         _set_approval_for_all_call(c, contracts.neg_risk_ctf_exchange),
         _set_approval_for_all_call(c, contracts.neg_risk_adapter),
+        _set_approval_for_all_call(c, contracts.ctf_collateral_adapter),
+        _set_approval_for_all_call(c, contracts.neg_risk_ctf_collateral_adapter),
     ]

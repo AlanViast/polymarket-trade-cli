@@ -59,6 +59,19 @@ class Position:
     avg_price: Decimal | None = None
     cur_price: Decimal | None = None
     negative_risk: bool = False
+    redeemable: bool = False
+    outcome_index: int | None = None
+
+    @property
+    def exit_action(self) -> str:
+        """``REDEEM`` after market resolution, else ``SELL`` on the CLOB."""
+        return "REDEEM" if self.redeemable else "SELL"
+
+
+@dataclass(frozen=True)
+class RedeemPositionResult:
+    transaction_id: str | None
+    transaction_hash: str | None
 
 
 @dataclass

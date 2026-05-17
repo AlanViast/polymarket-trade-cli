@@ -51,6 +51,8 @@ def _parse_position(row: dict[str, Any]) -> Position:
         avg_price=_optional_decimal(row.get("avgPrice")),
         cur_price=_optional_decimal(row.get("curPrice")),
         negative_risk=bool(row.get("negativeRisk")),
+        redeemable=bool(row.get("redeemable")),
+        outcome_index=_optional_int(row.get("outcomeIndex")),
     )
 
 
@@ -60,6 +62,15 @@ def _decimal_field(row: dict[str, Any], key: str, *, default: str) -> Decimal:
         return Decimal(str(raw))
     except (InvalidOperation, ValueError) as exc:
         raise ValueError(f"invalid {key} in position row: {raw!r}") from exc
+
+
+def _optional_int(raw: Any) -> int | None:
+    if raw is None:
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
 
 
 def _optional_decimal(raw: Any) -> Decimal | None:

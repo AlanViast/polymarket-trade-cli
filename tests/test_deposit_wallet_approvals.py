@@ -15,7 +15,7 @@ def test_build_all_approval_calls_count_and_selectors():
     contracts = get_trading_contracts(137)
     assert contracts is not None
     calls = build_all_approval_calls(contracts)
-    assert len(calls) == 9
+    assert len(calls) == 11
     for call in calls:
         assert call.value == "0"
         assert call.data.startswith("0x")
@@ -28,9 +28,19 @@ def test_build_all_approval_calls_count_and_selectors():
     erc1155_calls = [
         c for c in calls if c.data.startswith(f"0x{_SET_APPROVAL_SELECTOR}")
     ]
-    assert len(erc1155_calls) == 3
+    assert len(erc1155_calls) == 5
     for call in erc1155_calls:
         assert call.target == contracts.ctf
+
+    operators_lower = "".join(c.data.lower() for c in erc1155_calls)
+    for operator in (
+        contracts.ctf_exchange,
+        contracts.neg_risk_ctf_exchange,
+        contracts.neg_risk_adapter,
+        contracts.ctf_collateral_adapter,
+        contracts.neg_risk_ctf_collateral_adapter,
+    ):
+        assert operator.lower().removeprefix("0x") in operators_lower
 
 
 def test_approve_spender_addresses_present():

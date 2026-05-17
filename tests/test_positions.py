@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from polymarket_trade.commands import positions as positions_cmd
 from polymarket_trade.config import Config
-from polymarket_trade.types import Position, TradeAttempt
+from polymarket_trade.types import Position, RedeemPositionResult, TradeAttempt
 
 
 def _cfg() -> Config:
@@ -31,10 +31,10 @@ def _cfg() -> Config:
     )
 
 
-def _position(size: str = "10") -> Position:
+def _position(size: str = "10", *, redeemable: bool = False) -> Position:
     return Position(
         token_id="tok-1",
-        condition_id="0xcond",
+        condition_id="0x" + "cc" * 32,
         title="Will team win?",
         outcome="Yes",
         event_slug="test-event",
@@ -42,6 +42,7 @@ def _position(size: str = "10") -> Position:
         avg_price=Decimal("0.60"),
         cur_price=Decimal("0.58"),
         negative_risk=False,
+        redeemable=redeemable,
     )
 
 
@@ -137,6 +138,65 @@ def test_positions_partial_sell():
 
     assert rc == 0
     assert sold == [Decimal("3")]
+
+
+def test_positions_shows_sell_and_redeem_actions():
+    printed: list[str] = []
+
+    positions_cmd._run_positions_flow(
+        _cfg(),
+        fetch_positions=lambda _: [_position(), _position(redeemable=True)],
+        fetch_bid=lambda _: Decimal("0.55"),
+        place_sell_fn=lambda *a, **k: TradeAttempt(
+            market_id="",
+            question="",
+            outcome_name="",
+            token_id="",
+            best_ask=Decimal("1"),
+            size=Decimal("1"),
+        ),
+        list_only=True,
+        print_fn=printed.append,
+    )
+
+    text = "\n".join(printed)
+    assert "SELL" in text
+    assert "REDEEM" in text
+
+
+def test_positions_redeem_on_confirm():
+    inputs = iter(["1", "y"])
+    printed: list[str] = []
+    redeemed: list[Position] = []
+
+    def fake_redeem(cfg, position, **kwargs):
+        redeemed.append(position)
+        return RedeemPositionResult(
+            transaction_id="tx-redeem",
+            transaction_hash="0xredeemhash",
+        )
+
+    rc = positions_cmd._run_positions_flow(
+        _cfg(),
+        fetch_positions=lambda _: [_position(redeemable=True)],
+        fetch_bid=lambda _: Decimal("0.55"),
+        place_sell_fn=lambda *a, **k: TradeAttempt(
+            market_id="",
+            question="",
+            outcome_name="",
+            token_id="",
+            best_ask=Decimal("1"),
+            size=Decimal("1"),
+        ),
+        redeem_fn=fake_redeem,
+        input_fn=lambda _: next(inputs),
+        print_fn=printed.append,
+    )
+
+    assert rc == 0
+    assert len(redeemed) == 1
+    assert redeemed[0].redeemable is True
+    assert any("0xredeemhash" in line for line in printed)
 
 
 def test_positions_exit_zero():

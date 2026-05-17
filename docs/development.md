@@ -42,7 +42,7 @@ polymarket_trade/
 ├── relayer_http.py       ← Relayer REST：/deployed、/nonce、/submit、/transaction
 ├── relayer.py            ← setup_deposit_wallet 编排
 ├── trading_contracts.py  ← Polygon 交易合约地址（approve 用）
-├── deposit_wallet_approvals.py ← 9 笔 approve / setApprovalForAll calldata
+├── deposit_wallet_approvals.py ← 11 笔 approve / setApprovalForAll calldata
 ├── deposit_wallet_sign.py      ← EIP-712 WALLET batch 签名
 ├── interactive.py      ← 终端编号选择 / 份额输入 / y-n 确认
 ├── clob.py               ← 构造 ClobClient v2；动态 create_or_derive_api_key

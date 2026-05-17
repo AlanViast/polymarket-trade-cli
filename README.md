@@ -17,8 +17,8 @@
 | `polymarket trade --event-url <URL>` | 预览将下哪些单（不真实下单） | 否 / 是（Gamma + CLOB 只读） |
 | `polymarket trade --event-url <URL> --execute` | 按规则批量下单（POLY_1271） | 是 / 是 |
 | `polymarket pick <slug>` | 交互式选择 Market / Outcome 并买入指定份额 | 下单时需私钥 / 是 |
-| `polymarket positions` | 列出 Deposit Wallet 持仓，交互式全部或部分卖出 | 是 / 是 |
-| `polymarket positions --list-only` | 仅列出持仓，不下单 | 是 / 是 |
+| `polymarket positions` | 列出持仓；已结算用 redeem，未结算用 CLOB 卖出 | 是 / 是 |
+| `polymarket positions --list-only` | 仅列出持仓（含 REDEEM / SELL 标记），不操作 | 是 / 是 |
 
 命令之间的关系：
 
@@ -41,7 +41,7 @@ trade --execute  →  用 Deposit Wallet 下单
 `deploy-wallet` 用你在 `.env` 里配置的 **EOA 私钥**（`POLYMARKET_PRIVATE_KEY`），向 Polymarket **Builder Relayer** 依次：
 
 1. 如需则提交 **`WALLET-CREATE`**，在 Polygon 上部署 **Deposit Wallet**（ERC-1967 代理）。
-2. 提交 **一条 `WALLET` 批次**，合并 9 笔标准授权（pUSD `approve` + CTF `setApprovalForAll`，覆盖标准 / neg-risk Exchange、Neg Risk Adapter 与 Collateral Adapter）。
+2. 提交 **一条 `WALLET` 批次**，合并 11 笔标准授权（pUSD `approve` + CTF `setApprovalForAll`，覆盖标准 / neg-risk Exchange、Neg Risk Adapter 与 Collateral Adapter；后两者的 `setApprovalForAll` 是 redeem 所必需）。
 
 钱包已部署时仍会默认提交授权批次（可用 `--skip-approvals` 跳过）。成功后把 **Deposit Wallet 地址** 写入 `POLYMARKET_DEPOSIT_WALLET`，即可 `trade --execute` / `pick` 下单。
 
@@ -156,7 +156,7 @@ Deposit Wallet : 0x1234...abcd
 
 - **CREATE2 地址推导**：`deposit_wallet_derive.py`（与 TS `deriveDepositWalletAddress` 一致）
 - **Relayer HTTP**：`relayer_http.py`（`GET /deployed`、`GET /nonce`、`POST /submit` 的 `WALLET-CREATE` 与 `WALLET` 批次、轮询）
-- **授权批次**：`trading_contracts.py`、`deposit_wallet_approvals.py`、`deposit_wallet_sign.py`（9 笔授权合并为一条 `WALLET`）
+- **授权批次**：`trading_contracts.py`、`deposit_wallet_approvals.py`、`deposit_wallet_sign.py`（11 笔授权合并为一条 `WALLET`）
 - **Builder 鉴权**：`py-builder-signing-sdk`（`POLY_BUILDER_*` 三件套）
 
 **不依赖** PyPI `py-builder-relayer-client` 的 Deposit Wallet 方法。
@@ -302,19 +302,28 @@ polymarket pick https://polymarket.com/sports/nba/nba-phi-nyk-2026-05-06
 
 ---
 
-## 持仓与卖出（`positions`）
+## 持仓、卖出与赎回（`positions`）
 
-在已配置 `POLYMARKET_PRIVATE_KEY` 与 `POLYMARKET_DEPOSIT_WALLET` 的前提下，从 [Data API](https://docs.polymarket.com/market-data/overview) 拉取当前持仓并交互式卖出：
+在已配置 `POLYMARKET_PRIVATE_KEY` 与 `POLYMARKET_DEPOSIT_WALLET` 的前提下，从 [Data API](https://docs.polymarket.com/market-data/overview) 拉取当前持仓并交互式退出仓位：
 
 ```bash
-# 列出持仓，并可选卖出
+# 列出持仓，并可选卖出或 redeem
 polymarket positions
 
-# 仅查看，不下单
+# 仅查看，不操作
 polymarket positions --list-only
 ```
 
-流程：列出所有 `size > 0` 的持仓（市场、Outcome、份额、现价）→ 输入编号选仓位（`0` 退出）→ 选择 **全部卖出** 或 **按份额部分卖出** → 预览（FOK 限价 = 当前 best bid）→ **y/n 确认后下单**。
+列表中每条持仓会标注 **`REDEEM`** 或 **`SELL`**（由 Data API 的 `redeemable` 字段决定）：
+
+| 标记 | 含义 | 操作 |
+|------|------|------|
+| `REDEEM` | 市场已结算 | 经 Builder Relayer 提交 `WALLET` 批次，调用 collateral adapter 赎回整仓为 pUSD |
+| `SELL` | 市场未结算 | CLOB FOK 限价卖单（best bid），可全部或部分卖出 |
+
+**Redeem** 还需与 `deploy-wallet` 相同的 Builder 凭证：`POLY_BUILDER_API_KEY`、`POLY_BUILDER_API_SECRET`、`POLY_BUILDER_PASSPHRASE`、`POLYMARKET_RELAYER_URL`。
+
+流程：列出所有 `size > 0` 的持仓 → 输入编号（`0` 退出）→ 若 `REDEEM` 则确认后提交链上赎回；若 `SELL` 则选择份额 → 预览 → **y/n 确认后下单**。
 
 可选环境变量：`DATA_API_URL`（默认 `https://data-api.polymarket.com`）。
 
@@ -326,7 +335,7 @@ polymarket positions --list-only
 # 交互式单笔（确认后下单）
 polymarket pick <event-slug>
 
-# 列出持仓 / 卖出
+# 列出持仓 / 卖出或 redeem
 polymarket positions
 polymarket positions --list-only
 

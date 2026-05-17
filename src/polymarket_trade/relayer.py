@@ -8,6 +8,7 @@ from typing import Callable, Optional
 
 from .config import Config
 from .deposit_wallet_approvals import build_all_approval_calls
+from .deposit_wallet_redeem import build_redeem_call
 from .deposit_wallet_derive import derive_deposit_wallet
 from .deposit_wallet_sign import build_wallet_batch_payload, sign_deposit_wallet_batch
 from .relayer_contracts import get_deposit_wallet_contracts
@@ -19,6 +20,7 @@ from .relayer_http import (
     owner_address_from_private_key,
 )
 from .trading_contracts import get_trading_contracts
+from .types import Position, RedeemPositionResult
 
 DEFAULT_BATCH_DEADLINE_SEC = 600
 
@@ -143,6 +145,84 @@ def approve_deposit_wallet(
             )
 
         return transaction_id, transaction_hash
+    finally:
+        if owns_client:
+            relayer.close()
+
+
+def redeem_position(
+    cfg: Config,
+    position: Position,
+    *,
+    wallet_address: str | None = None,
+    wait: bool = True,
+    poll_states: tuple[str, ...] = (STATE_MINED, STATE_CONFIRMED),
+    fail_state: str = STATE_FAILED,
+    max_polls: int = 60,
+    poll_frequency_ms: int = 2000,
+    deadline_sec: int = DEFAULT_BATCH_DEADLINE_SEC,
+    client: RelayerHttpClient | None = None,
+) -> RedeemPositionResult:
+    """Redeem a resolved position via collateral adapter in a single ``WALLET`` batch."""
+    _require_deploy_wallet_config(cfg)
+
+    if not position.redeemable:
+        raise ValueError("position is not redeemable; sell on the CLOB instead.")
+
+    trading = get_trading_contracts(cfg.chain_id)
+    if trading is None:
+        raise ValueError(
+            f"Position redeem is not configured for chain_id={cfg.chain_id}. "
+            "Use Polygon mainnet (137)."
+        )
+
+    wallet = wallet_address or cfg.deposit_wallet
+    if not wallet:
+        raise RuntimeError("POLYMARKET_DEPOSIT_WALLET is required to redeem positions.")
+
+    owner = owner_address_from_private_key(cfg.private_key)
+    wallet_contracts = get_deposit_wallet_contracts(cfg.chain_id)
+    calls = [build_redeem_call(position, trading)]
+    deadline = str(int(time.time()) + deadline_sec)
+
+    owns_client = client is None
+    relayer = client or _default_factory(cfg)
+    try:
+        nonce = relayer.get_wallet_nonce(owner)
+        signature = sign_deposit_wallet_batch(
+            cfg.private_key,
+            chain_id=cfg.chain_id,
+            wallet_address=wallet,
+            nonce=nonce,
+            deadline=deadline,
+            calls=calls,
+        )
+        payload = build_wallet_batch_payload(
+            from_address=owner,
+            factory=wallet_contracts.factory,
+            wallet_address=wallet,
+            nonce=nonce,
+            deadline=deadline,
+            signature=signature,
+            calls=calls,
+        )
+        resp = relayer.submit_wallet_batch(payload)
+        transaction_id = resp.transaction_id or None
+        transaction_hash = resp.transaction_hash
+
+        if wait and transaction_id:
+            relayer.poll_until_state(
+                transaction_id,
+                states=poll_states,
+                fail_state=fail_state,
+                max_polls=max_polls,
+                poll_frequency_ms=poll_frequency_ms,
+            )
+
+        return RedeemPositionResult(
+            transaction_id=transaction_id,
+            transaction_hash=transaction_hash,
+        )
     finally:
         if owns_client:
             relayer.close()
