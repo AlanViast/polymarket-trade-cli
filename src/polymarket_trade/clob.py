@@ -3,15 +3,23 @@
 Two flavors:
 - ``build_public_clob``: host-only client, sufficient for ``get_order_book`` and
   other public read endpoints. No private key needed.
-- ``build_authenticated_clob``: fully authenticated POLY_1271 client. Derives
-  L2 API credentials on the fly via ``create_or_derive_api_key`` so the user
-  never has to copy/paste apiKey/secret/passphrase from anywhere.
+- ``build_authenticated_clob``: fully authenticated POLY_1271 client. Loads L2
+  credentials from a local JSON cache when possible; otherwise derives (or
+  creates) via the CLOB API and writes the cache.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from eth_account import Account
+
+from .clob_credentials import (
+    creds_from_api_creds,
+    load_cached_creds,
+    resolve_creds_path,
+    save_cached_creds,
+)
 from .config import Config, SIGNATURE_TYPE_POLY_1271
 from .http_client import configure_py_clob_http_proxy
 
@@ -47,12 +55,38 @@ def build_authenticated_clob(cfg: Config) -> Any:
     configure_py_clob_http_proxy(cfg.proxy_url)
     from py_clob_client_v2 import ClobClient
 
+    signer_address = Account.from_key(cfg.private_key).address
+    creds_path = resolve_creds_path(cfg.clob_creds_file)
+    cached = load_cached_creds(
+        creds_path,
+        chain_id=cfg.chain_id,
+        signer_address=signer_address,
+        nonce=cfg.api_key_nonce,
+    )
+
+    if cached is not None:
+        return ClobClient(
+            host=cfg.clob_api_url,
+            chain_id=cfg.chain_id,
+            key=cfg.private_key,
+            creds=cached.to_api_creds(),
+            signature_type=SIGNATURE_TYPE_POLY_1271,
+            funder=cfg.deposit_wallet,
+        )
+
     bootstrap = ClobClient(
         host=cfg.clob_api_url,
         chain_id=cfg.chain_id,
         key=cfg.private_key,
     )
-    creds = bootstrap.create_or_derive_api_key(nonce=cfg.api_key_nonce)
+    creds = _fetch_clob_api_creds(bootstrap, nonce=cfg.api_key_nonce)
+    save_cached_creds(
+        creds_path,
+        chain_id=cfg.chain_id,
+        signer_address=signer_address,
+        nonce=cfg.api_key_nonce,
+        creds=creds_from_api_creds(creds),
+    )
 
     return ClobClient(
         host=cfg.clob_api_url,
@@ -62,6 +96,14 @@ def build_authenticated_clob(cfg: Config) -> Any:
         signature_type=SIGNATURE_TYPE_POLY_1271,
         funder=cfg.deposit_wallet,
     )
+
+
+def _fetch_clob_api_creds(bootstrap: Any, *, nonce: int) -> Any:
+    """Derive existing API key, or create one if this nonce is new."""
+    try:
+        return bootstrap.derive_api_key(nonce=nonce)
+    except Exception:
+        return bootstrap.create_api_key(nonce=nonce)
 
 
 def sync_collateral_balance(clob: Any) -> None:

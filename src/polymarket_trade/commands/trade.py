@@ -19,6 +19,7 @@ from ..clob import (
 from ..config import Config
 from ..event_resolver import GammaClient, parse_slug
 from ..executor import DEFAULT_SIZE, place_order
+from ..order_limits import min_marketable_buy_shares
 from ..orderbook import fetch_best_ask
 from ..reporter import render_preview, render_report
 from ..selector import select_event
@@ -118,7 +119,14 @@ def run(args: argparse.Namespace) -> int:
     sync_collateral_balance(clob)
 
     print("\nPlacing orders (POLY_1271, funder=deposit_wallet)...")
-    attempts = [place_order(clob, c, size=DEFAULT_SIZE) for c in candidates]
+    attempts = [
+        place_order(
+            clob,
+            c,
+            size=max(DEFAULT_SIZE, min_marketable_buy_shares(c.best_ask)),
+        )
+        for c in candidates
+    ]
     print()
     print(render_report(attempts))
     return 0 if all(a.success for a in attempts) else 1

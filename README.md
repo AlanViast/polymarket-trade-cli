@@ -252,7 +252,7 @@ POLYMARKET_API_KEY_NONCE=0
 # POLYMARKET_PROXY=http://127.0.0.1:7890
 ```
 
-> ⚠ **不需要** `CLOB_API_KEY` / `CLOB_SECRET` / `CLOB_PASS_PHRASE` —— `trade` 会用私钥在运行时派生。
+> ⚠ **不需要** 手动填写 `CLOB_API_KEY` / `CLOB_SECRET` / `CLOB_PASS_PHRASE` —— 首次下单时由私钥向 CLOB **derive/create**，并缓存到本地 **`.polymarket/clob_credentials.json`**（可用 `POLYMARKET_CLOB_CREDS_FILE` 改路径）。之后复用缓存，避免每次 `Could not create api key` 的 400 日志。
 
 ### 步骤 6：预览 → 执行
 

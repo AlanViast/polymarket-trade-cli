@@ -24,6 +24,8 @@ class Market:
     closed: bool = False
     archived: bool = False
     active: bool = True
+    # Per-market minimum shares per order (CLOB ``min_order_size`` / Gamma
+    # ``orderMinSize``). Same for FOK and GTC; often 5 on liquid markets.
     minimum_order_size: Decimal | None = None
 
 

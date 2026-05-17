@@ -32,6 +32,7 @@ def _cfg() -> Config:
         builder_api_secret="secret",
         builder_passphrase="pass",
         proxy_url=None,
+        clob_creds_file=".polymarket/clob_credentials.json",
     )
 
 

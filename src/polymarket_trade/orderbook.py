@@ -63,7 +63,12 @@ def fetch_best_bid(client: _OrderBookReader, token_id: str) -> Decimal | None:
 
 
 def fetch_min_order_size(client: _OrderBookReader, token_id: str) -> Decimal | None:
-    """Return market minimum order size from the order book, if present."""
+    """Return per-market minimum order size (shares) from the CLOB order book.
+
+    Polymarket enforces this on every order type (FOK/GTC/…); below minimum
+    the API returns ``INVALID_ORDER_MIN_SIZE``. Value is market-specific
+    (commonly ``5``); not a global constant.
+    """
     try:
         book = client.get_order_book(token_id)
     except Exception:

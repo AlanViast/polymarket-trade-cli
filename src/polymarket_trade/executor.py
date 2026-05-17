@@ -11,6 +11,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
+from .order_limits import MIN_MARKETABLE_BUY_NOTIONAL_USD, min_marketable_buy_shares
 from .types import Candidate, Position, TradeAttempt
 
 DEFAULT_SIZE = Decimal("1")
@@ -24,6 +25,7 @@ def place_order(
     """Place a BUY FOK limit order at the candidate's snapshot best-ask price.
 
     FOK must fill immediately at the limit price or the order is cancelled.
+    Marketable BUY notional (size × price) must be at least $1 USDC.
     """
     attempt = TradeAttempt(
         market_id=candidate.market.market_id,
@@ -43,6 +45,15 @@ def place_order(
         )
     except Exception as exc:
         attempt.error = f"py-clob-client-v2 not available: {exc}"
+        return attempt
+
+    min_shares = min_marketable_buy_shares(candidate.best_ask)
+    if size < min_shares:
+        attempt.error = (
+            f"marketable BUY notional must be at least "
+            f"${MIN_MARKETABLE_BUY_NOTIONAL_USD} "
+            f"(need >= {min_shares} shares at price {candidate.best_ask})"
+        )
         return attempt
 
     try:
@@ -70,7 +81,11 @@ def place_sell_order(
     size: Decimal,
     best_bid: Decimal,
 ) -> TradeAttempt:
-    """Place a SELL FOK limit order at the snapshot best-bid price."""
+    """Place a SELL FOK limit order at the snapshot best-bid price.
+
+    Minimum size is the market's ``min_order_size``; FOK additionally requires
+    full fill or the order is killed (``FOK_ORDER_NOT_FILLED_ERROR``).
+    """
     attempt = TradeAttempt(
         market_id=position.condition_id,
         question=position.title,

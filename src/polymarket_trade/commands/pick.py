@@ -16,6 +16,7 @@ from ..clob import (
 from ..config import Config
 from ..event_resolver import GammaClient, parse_slug
 from ..executor import place_order
+from ..order_limits import MIN_MARKETABLE_BUY_NOTIONAL_USD, min_marketable_buy_shares
 from ..interactive import InputFn, PrintFn, confirm_yes, prompt_choice, prompt_decimal
 from ..orderbook import fetch_best_ask
 from ..reporter import render_report
@@ -126,10 +127,10 @@ def _run_pick_flow(
             print(msg, file=sys.stderr)
         return 2
 
-    min_size = market.minimum_order_size
+    min_shares = min_marketable_buy_shares(quote.best_ask)
     size = prompt_decimal(
-        "Size (shares)",
-        min_value=min_size,
+        f"Size (shares, min {min_shares} for >= ${MIN_MARKETABLE_BUY_NOTIONAL_USD} notional)",
+        min_value=min_shares,
         input_fn=input_fn or __import__("builtins").input,
         print_fn=_print,
     )

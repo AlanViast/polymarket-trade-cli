@@ -103,6 +103,7 @@ def _parse_market(m: dict) -> Market | None:
     if not outcomes:
         return None
 
+    # Minimum shares per order for this market (used by ``pick`` prompts).
     min_size: Decimal | None = None
     raw_min = m.get("orderMinSize") or m.get("minimumOrderSize")
     if raw_min is not None:

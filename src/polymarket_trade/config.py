@@ -41,6 +41,7 @@ class Config:
     builder_api_secret: str
     builder_passphrase: str
     proxy_url: str | None
+    clob_creds_file: str
 
     @property
     def signature_type(self) -> int:
@@ -74,6 +75,10 @@ class Config:
                 "POLY_BUILDER_PASSPHRASE", ""
             ).strip(),
             proxy_url=_optional_env("POLYMARKET_PROXY"),
+            clob_creds_file=os.environ.get(
+                "POLYMARKET_CLOB_CREDS_FILE", ""
+            ).strip()
+            or ".polymarket/clob_credentials.json",
         )
 
 

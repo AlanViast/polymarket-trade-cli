@@ -37,6 +37,7 @@ def test_defaults_when_env_empty(monkeypatch):
         "POLY_BUILDER_API_SECRET",
         "POLY_BUILDER_PASSPHRASE",
         "POLYMARKET_PROXY",
+        "POLYMARKET_CLOB_CREDS_FILE",
     ]:
         monkeypatch.delenv(key, raising=False)
 
@@ -52,6 +53,7 @@ def test_defaults_when_env_empty(monkeypatch):
     assert cfg.builder_api_secret == ""
     assert cfg.builder_passphrase == ""
     assert cfg.proxy_url is None
+    assert cfg.clob_creds_file == ".polymarket/clob_credentials.json"
 
 
 def test_reads_proxy_url(monkeypatch):

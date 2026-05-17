@@ -16,14 +16,13 @@ from ..clob import (
 from ..config import Config
 from ..executor import place_sell_order
 from ..interactive import InputFn, PrintFn, confirm_yes, prompt_choice, prompt_decimal
-from ..orderbook import fetch_best_bid, fetch_min_order_size
+from ..orderbook import fetch_best_bid
 from ..positions_api import fetch_open_positions
 from ..reporter import render_report
 from ..types import Position, TradeAttempt
 
 FetchPositionsFn = Callable[[str], list[Position]]
 FetchBidFn = Callable[[str], Decimal | None]
-FetchMinSizeFn = Callable[[str], Decimal | None]
 PlaceSellFn = Callable[..., TradeAttempt]
 
 
@@ -70,14 +69,10 @@ def run(args: argparse.Namespace) -> int:
     def _bid(token_id: str) -> Decimal | None:
         return fetch_best_bid(public, token_id)
 
-    def _min_size(token_id: str) -> Decimal | None:
-        return fetch_min_order_size(public, token_id)
-
     return _run_positions_flow(
         cfg,
         fetch_positions=_fetch,
         fetch_bid=_bid,
-        fetch_min_size=_min_size,
         place_sell_fn=place_sell_order,
         list_only=args.list_only,
     )
@@ -88,7 +83,6 @@ def _run_positions_flow(
     *,
     fetch_positions: FetchPositionsFn,
     fetch_bid: FetchBidFn,
-    fetch_min_size: FetchMinSizeFn,
     place_sell_fn: PlaceSellFn,
     list_only: bool = False,
     input_fn: InputFn | None = None,
@@ -127,20 +121,8 @@ def _run_positions_flow(
             print(msg, file=sys.stderr)
         return 2
 
-    min_size = fetch_min_size(position.token_id) or Decimal("0.01")
-    if min_size > position.size:
-        msg = (
-            f"ERROR: position size ({position.size}) is below market minimum "
-            f"order size ({min_size})."
-        )
-        _print(msg)
-        if print_fn is None:
-            print(msg, file=sys.stderr)
-        return 2
-
     size = _prompt_sell_size(
         position,
-        min_size=min_size,
         input_fn=_input,
         print_fn=_print,
     )
@@ -186,7 +168,6 @@ def _prompt_position(
 def _prompt_sell_size(
     position: Position,
     *,
-    min_size: Decimal,
     input_fn: InputFn,
     print_fn: PrintFn,
 ) -> Decimal:
@@ -206,7 +187,6 @@ def _prompt_sell_size(
         return position.size
     return prompt_decimal(
         "Shares to sell",
-        min_value=min_size,
         max_value=position.size,
         input_fn=input_fn,
         print_fn=print_fn,

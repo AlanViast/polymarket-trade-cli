@@ -27,6 +27,7 @@ def _cfg() -> Config:
         builder_api_secret="s",
         builder_passphrase="p",
         proxy_url=None,
+        clob_creds_file=".polymarket/clob_credentials.json",
     )
 
 
@@ -51,7 +52,6 @@ def test_positions_list_only_exits_without_sell_prompt():
         _cfg(),
         fetch_positions=lambda _: [_position()],
         fetch_bid=lambda _: Decimal("0.55"),
-        fetch_min_size=lambda _: Decimal("1"),
         place_sell_fn=lambda *a, **k: TradeAttempt(
             market_id="",
             question="",
@@ -95,7 +95,6 @@ def test_positions_sell_all_on_confirm():
             _cfg(),
             fetch_positions=lambda _: [_position("10")],
             fetch_bid=lambda _: Decimal("0.55"),
-            fetch_min_size=lambda _: Decimal("1"),
             place_sell_fn=fake_sell,
             input_fn=lambda _: next(inputs),
             print_fn=printed.append,
@@ -131,7 +130,6 @@ def test_positions_partial_sell():
             _cfg(),
             fetch_positions=lambda _: [_position("10")],
             fetch_bid=lambda _: Decimal("0.55"),
-            fetch_min_size=lambda _: Decimal("1"),
             place_sell_fn=fake_sell,
             input_fn=lambda _: next(inputs),
             print_fn=lambda _: None,
@@ -146,7 +144,6 @@ def test_positions_exit_zero():
         _cfg(),
         fetch_positions=lambda _: [_position()],
         fetch_bid=lambda _: Decimal("0.55"),
-        fetch_min_size=lambda _: Decimal("1"),
         place_sell_fn=lambda *a, **k: TradeAttempt(
             market_id="",
             question="",

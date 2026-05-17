@@ -13,6 +13,8 @@ env/
 .env.*
 !.env.example
 
+.polymarket/
+
 .pytest_cache/
 .coverage
 .mypy_cache/
