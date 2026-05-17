@@ -1,4 +1,4 @@
-"""Order placement — turn Candidates into live BUY orders on the CLOB.
+"""Order placement — turn Candidates / positions into live CLOB orders.
 
 Built against ``py-clob-client-v2``. Orders are placed with
 ``signatureType = POLY_1271`` (3) and ``maker = signer = deposit_wallet`` —
@@ -11,7 +11,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from .types import Candidate, TradeAttempt
+from .types import Candidate, Position, TradeAttempt
 
 DEFAULT_SIZE = Decimal("1")
 
@@ -21,11 +21,9 @@ def place_order(
     candidate: Candidate,
     size: Decimal = DEFAULT_SIZE,
 ) -> TradeAttempt:
-    """Place a BUY limit order at the candidate's snapshot best-ask price.
+    """Place a BUY FOK limit order at the candidate's snapshot best-ask price.
 
-    Per requirements: size = 1 share, one order per market. We place a GTC
-    limit at the observed best ask — equivalent to "take the top of book"
-    while bounding worst-case slippage to that price.
+    FOK must fill immediately at the limit price or the order is cancelled.
     """
     attempt = TradeAttempt(
         market_id=candidate.market.market_id,
@@ -57,7 +55,57 @@ def place_order(
         resp = client.create_and_post_order(
             args,
             options=PartialCreateOrderOptions(neg_risk=None),
-            order_type=OrderType.GTC,
+            order_type=OrderType.FOK,
+        )
+        _populate_from_response(attempt, resp)
+    except Exception as exc:
+        attempt.error = str(exc)
+    return attempt
+
+
+def place_sell_order(
+    client: Any,
+    position: Position,
+    *,
+    size: Decimal,
+    best_bid: Decimal,
+) -> TradeAttempt:
+    """Place a SELL FOK limit order at the snapshot best-bid price."""
+    attempt = TradeAttempt(
+        market_id=position.condition_id,
+        question=position.title,
+        outcome_name=position.outcome,
+        token_id=position.token_id,
+        best_ask=best_bid,
+        size=size,
+        side="SELL",
+    )
+
+    try:
+        from py_clob_client_v2 import (
+            OrderArgs,
+            OrderType,
+            PartialCreateOrderOptions,
+            Side,
+        )
+    except Exception as exc:
+        attempt.error = f"py-clob-client-v2 not available: {exc}"
+        return attempt
+
+    try:
+        options = PartialCreateOrderOptions(neg_risk=None)
+        if position.negative_risk:
+            options = PartialCreateOrderOptions(neg_risk=True)
+        args = OrderArgs(
+            token_id=position.token_id,
+            price=float(best_bid),
+            size=float(size),
+            side=Side.SELL,
+        )
+        resp = client.create_and_post_order(
+            args,
+            options=options,
+            order_type=OrderType.FOK,
         )
         _populate_from_response(attempt, resp)
     except Exception as exc:

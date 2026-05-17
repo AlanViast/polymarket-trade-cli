@@ -32,8 +32,9 @@
 | `polymarket deploy-wallet` | 通过 Builder Relayer 部署 **Deposit Wallet**（`WALLET-CREATE`），并默认提交一条 **`WALLET` 批次**完成标准 token 授权；提示用户写入 `POLYMARKET_DEPOSIT_WALLET`。 |
 | `polymarket trade` | 针对指定 Event 执行批量下单（原 `polymarket-event-buy` 功能）。 |
 | `polymarket pick` | 交互式：输入 Event slug，终端选择 Market 与 Outcome，输入份额后确认下单。 |
+| `polymarket positions` | 列出 Deposit Wallet 持仓；可选全部或按份额部分卖出（FOK @ best bid）。 |
 
-后续功能（如余额查询、历史订单等）可继续新增子命令，无需重构顶层工具。
+后续功能（如历史订单查询等）可继续新增子命令，无需重构顶层工具。
 
 ### 3.1 `keygen` 子命令
 
@@ -81,14 +82,30 @@ polymarket deploy-wallet --skip-approvals
   4. 用户输入 **买入份额**（`Decimal`，须大于 0；若存在 `minimum_order_size` 则不得低于该值）。
   5. 打印订单预览（含名义金额 `size × best_ask`），**y/n 确认** 后下单；取消则不下单。
 - **与 `trade` 的差异**：不应用 §5.3 的 [0.80, 0.95] 区间过滤；不限制每 Market 1 share；每次仅下一笔订单。
-- **定价**：限价 = 确认时刻的 **best ask**（GTC），与 `trade` 执行器一致。
+- **定价**：限价 = 确认时刻的 **best ask**（FOK），与 `trade` 执行器一致。
 
 ```
 polymarket pick nba-phi-nyk-2026-05-06
 polymarket pick <slug> --api-key-nonce 1
 ```
 
-### 3.4 `trade` 子命令
+### 3.4 `positions` 子命令（持仓与卖出）
+
+- **数据源**：Polymarket Data API `GET /positions?user={POLYMARKET_DEPOSIT_WALLET}`（可配置 `DATA_API_URL`）。
+- **流程**：
+  1. 拉取 `size > 0` 的持仓并编号列出（市场、Outcome、份额、现价）。
+  2. 用户选择仓位（`0` 退出）；`--list-only` 时到此结束。
+  3. 选择 **全部卖出** 或 **部分卖出**（份额不超过持仓，且不低于市场 `min_order_size`）。
+  4. 以 CLOB **买一价** 为 FOK 限价预览，**y/n 确认** 后提交卖单。
+- **下单**：`place_sell_order`（`Side.SELL`，`OrderType.FOK`）；卖出前 `update_balance_allowance(CONDITIONAL, token_id)`。
+
+```
+polymarket positions
+polymarket positions --list-only
+polymarket positions --api-key-nonce 1
+```
+
+### 3.5 `trade` 子命令
 
 针对指定 Event 批量下单，详见第 5 节功能需求。主要参数：
 

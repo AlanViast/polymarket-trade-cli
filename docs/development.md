@@ -28,12 +28,14 @@
 polymarket_trade/
 ├── __init__.py
 ├── __main__.py
-├── cli.py                ← argparse 顶层入口；注册 keygen / deploy-wallet / trade 子命令
+├── cli.py                ← argparse 顶层入口；注册各子命令
 ├── commands/
 │   ├── keygen.py         ← polymarket keygen
 │   ├── deploy_wallet.py  ← polymarket deploy-wallet（WALLET-CREATE + WALLET 授权批次）
 │   ├── pick.py           ← polymarket pick（交互式单笔下注）
+│   ├── positions.py      ← polymarket positions（持仓列表与卖出）
 │   └── trade.py          ← polymarket trade
+├── positions_api.py      ← Data API GET /positions
 ├── config.py             ← 从 .env 读取，signature_type 固定为 3
 ├── relayer_contracts.py  ← 每链 Deposit Wallet factory / implementation
 ├── deposit_wallet_derive.py ← CREATE2 地址推导（对齐 TS derive.ts）
@@ -45,9 +47,9 @@ polymarket_trade/
 ├── interactive.py      ← 终端编号选择 / 份额输入 / y-n 确认
 ├── clob.py               ← 构造 ClobClient v2；动态 create_or_derive_api_key
 ├── event_resolver.py     ← URL/slug → Event 元数据（Gamma API）
-├── orderbook.py          ← token_id → best ask
+├── orderbook.py          ← token_id → best ask / best bid / min_order_size
 ├── selector.py           ← §5.3–§5.6 筛选与择优
-├── executor.py           ← POLY_1271 下单
+├── executor.py           ← POLY_1271 买入 / 卖出（FOK）
 ├── reporter.py           ← 预览 / 执行报告
 └── types.py              ← 纯数据容器（无外部依赖）
 ```
@@ -197,7 +199,7 @@ def place_order(clob: ClobClient, candidate, size=1):
     return clob.create_and_post_order(
         args,
         options=PartialCreateOrderOptions(tick_size=candidate.tick_size, neg_risk=False),
-        order_type=OrderType.GTC,
+        order_type=OrderType.FOK,
     )
 ```
 
@@ -426,3 +428,4 @@ pip install -e ".[dev]"
 | 0.5 | 2026-05-17 | 落地自实现：`deposit_wallet_derive`、`relayer_http`、`relayer_contracts`；移除对 PyPI `py-builder-relayer-client` Deposit Wallet API 的依赖 |
 | 0.7 | 2026-05-17 | `deploy-wallet` 增加合并 `WALLET` 授权批次（`trading_contracts`、`deposit_wallet_approvals`、`deposit_wallet_sign`）；`--skip-approvals` |
 | 0.6 | 2026-05-17 | 新增 `polymarket pick`：交互式选择 market/outcome、自定义份额、确认后下单；`interactive.py` + 测试 |
+| 0.8 | 2026-05-17 | 新增 `polymarket positions`：Data API 持仓列表、全部/部分 FOK 卖出；`positions_api.py` |

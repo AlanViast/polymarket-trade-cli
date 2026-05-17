@@ -32,6 +32,7 @@ class Config:
     chain_id: int
     clob_api_url: str
     gamma_api_url: str
+    data_api_url: str
     min_prob: Decimal
     max_prob: Decimal
     api_key_nonce: int
@@ -57,6 +58,9 @@ class Config:
             ).rstrip("/"),
             gamma_api_url=os.environ.get(
                 "GAMMA_API_URL", "https://gamma-api.polymarket.com"
+            ).rstrip("/"),
+            data_api_url=os.environ.get(
+                "DATA_API_URL", "https://data-api.polymarket.com"
             ).rstrip("/"),
             min_prob=Decimal(os.environ.get("MIN_PROB", "0.80")),
             max_prob=Decimal(os.environ.get("MAX_PROB", "0.95")),

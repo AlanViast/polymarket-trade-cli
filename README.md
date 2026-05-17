@@ -17,6 +17,8 @@
 | `polymarket trade --event-url <URL>` | 预览将下哪些单（不真实下单） | 否 / 是（Gamma + CLOB 只读） |
 | `polymarket trade --event-url <URL> --execute` | 按规则批量下单（POLY_1271） | 是 / 是 |
 | `polymarket pick <slug>` | 交互式选择 Market / Outcome 并买入指定份额 | 下单时需私钥 / 是 |
+| `polymarket positions` | 列出 Deposit Wallet 持仓，交互式全部或部分卖出 | 是 / 是 |
+| `polymarket positions --list-only` | 仅列出持仓，不下单 | 是 / 是 |
 
 命令之间的关系：
 
@@ -294,9 +296,27 @@ polymarket pick nba-phi-nyk-2026-05-06
 polymarket pick https://polymarket.com/sports/nba/nba-phi-nyk-2026-05-06
 ```
 
-流程：列出该 Event 下可交易 Market → 输入编号选 Market → 选 Outcome（显示卖一价）→ 输入买入份额 → 预览 → **y/n 确认后下单**（限价 = 当前 best ask）。
+流程：列出该 Event 下可交易 Market → 输入编号选 Market → 选 Outcome（显示卖一价）→ 输入买入份额 → 预览 → **y/n 确认后下单**（FOK 限价 = 当前 best ask，须立即全部成交否则取消）。
 
 与 `trade` 的区别：`pick` 不套用 [0.80, 0.95] 概率过滤，份额由你指定，每次只买一笔。
+
+---
+
+## 持仓与卖出（`positions`）
+
+在已配置 `POLYMARKET_PRIVATE_KEY` 与 `POLYMARKET_DEPOSIT_WALLET` 的前提下，从 [Data API](https://docs.polymarket.com/market-data/overview) 拉取当前持仓并交互式卖出：
+
+```bash
+# 列出持仓，并可选卖出
+polymarket positions
+
+# 仅查看，不下单
+polymarket positions --list-only
+```
+
+流程：列出所有 `size > 0` 的持仓（市场、Outcome、份额、现价）→ 输入编号选仓位（`0` 退出）→ 选择 **全部卖出** 或 **按份额部分卖出** → 预览（FOK 限价 = 当前 best bid）→ **y/n 确认后下单**。
+
+可选环境变量：`DATA_API_URL`（默认 `https://data-api.polymarket.com`）。
 
 ---
 
@@ -305,6 +325,10 @@ polymarket pick https://polymarket.com/sports/nba/nba-phi-nyk-2026-05-06
 ```bash
 # 交互式单笔（确认后下单）
 polymarket pick <event-slug>
+
+# 列出持仓 / 卖出
+polymarket positions
+polymarket positions --list-only
 
 # 自定义概率窗口
 polymarket trade --event-url <URL> --min-prob 0.85 --max-prob 0.95 --execute

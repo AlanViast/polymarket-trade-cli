@@ -52,13 +52,18 @@ def prompt_decimal(
     label: str,
     *,
     min_value: Decimal | None = None,
+    max_value: Decimal | None = None,
     input_fn: InputFn = _default_input,
     print_fn: PrintFn = _default_print,
 ) -> Decimal:
     """Read a positive Decimal from the terminal."""
     hint = label
-    if min_value is not None:
+    if min_value is not None and max_value is not None:
+        hint = f"{label} (min {min_value}, max {max_value})"
+    elif min_value is not None:
         hint = f"{label} (min {min_value})"
+    elif max_value is not None:
+        hint = f"{label} (max {max_value})"
 
     while True:
         raw = input_fn(f"{hint}: ").strip()
@@ -72,6 +77,9 @@ def prompt_decimal(
             continue
         if min_value is not None and value < min_value:
             print_fn(f"  Size must be at least {min_value}.")
+            continue
+        if max_value is not None and value > max_value:
+            print_fn(f"  Size must be at most {max_value}.")
             continue
         return value
 

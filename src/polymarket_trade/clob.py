@@ -77,3 +77,18 @@ def sync_collateral_balance(clob: Any) -> None:
         )
     except Exception:
         pass
+
+
+def sync_conditional_balance(clob: Any, token_id: str) -> None:
+    """Refresh CLOB's cached conditional-token balance before selling."""
+    from py_clob_client_v2 import AssetType, BalanceAllowanceParams
+
+    try:
+        clob.update_balance_allowance(
+            BalanceAllowanceParams(
+                asset_type=AssetType.CONDITIONAL,
+                token_id=token_id,
+            )
+        )
+    except Exception:
+        pass

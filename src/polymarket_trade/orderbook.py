@@ -39,6 +39,60 @@ def fetch_best_ask(client: _OrderBookReader, token_id: str) -> Decimal | None:
     return best
 
 
+def fetch_best_bid(client: _OrderBookReader, token_id: str) -> Decimal | None:
+    """Return the highest bid price as Decimal, or None if no bids / on error."""
+    try:
+        book = client.get_order_book(token_id)
+    except Exception:
+        return None
+    if book is None:
+        return None
+
+    bids = _extract_bids(book)
+    if not bids:
+        return None
+
+    best: Decimal | None = None
+    for level in bids:
+        price = _level_price(level)
+        if price is None:
+            continue
+        if best is None or price > best:
+            best = price
+    return best
+
+
+def fetch_min_order_size(client: _OrderBookReader, token_id: str) -> Decimal | None:
+    """Return market minimum order size from the order book, if present."""
+    try:
+        book = client.get_order_book(token_id)
+    except Exception:
+        return None
+    if book is None:
+        return None
+    raw: Any
+    if hasattr(book, "min_order_size"):
+        raw = getattr(book, "min_order_size")
+    elif isinstance(book, dict):
+        raw = book.get("min_order_size")
+    else:
+        return None
+    if raw is None:
+        return None
+    try:
+        return Decimal(str(raw))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _extract_bids(book: Any) -> list[Any]:
+    if hasattr(book, "bids"):
+        return list(getattr(book, "bids") or [])
+    if isinstance(book, dict):
+        return list(book.get("bids") or [])
+    return []
+
+
 def _extract_asks(book: Any) -> list[Any]:
     if hasattr(book, "asks"):
         return list(getattr(book, "asks") or [])

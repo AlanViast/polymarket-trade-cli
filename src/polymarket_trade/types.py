@@ -44,6 +44,21 @@ class Candidate:
     best_ask: Decimal
 
 
+@dataclass(frozen=True)
+class Position:
+    """Open outcome-token position from the Polymarket Data API."""
+
+    token_id: str
+    condition_id: str
+    title: str
+    outcome: str
+    event_slug: str
+    size: Decimal
+    avg_price: Decimal | None = None
+    cur_price: Decimal | None = None
+    negative_risk: bool = False
+
+
 @dataclass
 class TradeAttempt:
     market_id: str
@@ -52,6 +67,7 @@ class TradeAttempt:
     token_id: str
     best_ask: Decimal
     size: Decimal
+    side: str = "BUY"
     success: bool = False
     order_id: str | None = None
     error: str | None = None

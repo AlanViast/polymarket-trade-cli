@@ -47,6 +47,7 @@ def _cfg() -> Config:
         chain_id=137,
         clob_api_url="https://clob.polymarket.com",
         gamma_api_url="https://gamma-api.polymarket.com",
+        data_api_url="https://data-api.polymarket.com",
         min_prob=Decimal("0.80"),
         max_prob=Decimal("0.95"),
         api_key_nonce=0,

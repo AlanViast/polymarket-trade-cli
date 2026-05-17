@@ -39,10 +39,11 @@ def render_report(attempts: list[TradeAttempt]) -> str:
     for a in attempts:
         flag = "OK " if a.success else "ERR"
         info = a.order_id or a.error or ""
+        price_label = "bid" if a.side == "SELL" else "ask"
         lines.append(
             f"  [{flag}] {_clip(a.question, 50):<50} "
             f"{_clip(a.outcome_name, 20):<20} "
-            f"ask={a.best_ask} size={a.size} -> {info}"
+            f"{price_label}={a.best_ask} size={a.size} -> {info}"
         )
     return "\n".join(lines)
 
