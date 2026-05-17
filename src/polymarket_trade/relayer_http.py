@@ -1,4 +1,4 @@
-"""HTTP client for Polymarket Builder Relayer — Deposit Wallet ``WALLET-CREATE``."""
+"""HTTP client for Polymarket Builder Relayer — ``WALLET-CREATE`` and ``WALLET`` batches."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from .config import Config
 from .http_client import create_httpx_client
 
 GET_DEPLOYED = "/deployed"
+GET_NONCE = "/nonce"
 GET_TRANSACTION = "/transaction"
 SUBMIT_TRANSACTION = "/submit"
 
@@ -90,8 +91,23 @@ class RelayerHttpClient:
             return bool(data.get("deployed"))
         return False
 
+    def get_wallet_nonce(self, owner: str) -> str:
+        data = self._get(
+            GET_NONCE,
+            params={"address": owner, "type": WALLET_TYPE_WALLET},
+        )
+        if not isinstance(data, dict) or data.get("nonce") is None:
+            raise RelayerApiError(f"invalid nonce response for {owner!r}: {data!r}")
+        return str(data["nonce"])
+
     def submit_wallet_create(self, from_address: str, factory: str) -> SubmitResponse:
         payload = build_wallet_create_payload(from_address, factory)
+        return self._submit_payload(payload)
+
+    def submit_wallet_batch(self, payload: dict[str, Any]) -> SubmitResponse:
+        return self._submit_payload(payload)
+
+    def _submit_payload(self, payload: dict[str, Any]) -> SubmitResponse:
         data = self._post_authed(SUBMIT_TRANSACTION, payload)
         return SubmitResponse(
             transaction_id=str(data.get("transactionID", "")),
@@ -135,7 +151,7 @@ class RelayerHttpClient:
         resp = self._client.get(url, params=params)
         return self._parse_response(resp, path)
 
-    def _post_authed(self, path: str, payload: dict[str, str]) -> dict[str, Any]:
+    def _post_authed(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
         body_str = json.dumps(payload, separators=(",", ":"))
         headers = self._builder_headers("POST", path, body_str)
         url = f"{self._base}{path}"

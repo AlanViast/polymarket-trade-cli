@@ -31,14 +31,17 @@ polymarket_trade/
 ├── cli.py                ← argparse 顶层入口；注册 keygen / deploy-wallet / trade 子命令
 ├── commands/
 │   ├── keygen.py         ← polymarket keygen
-│   ├── deploy_wallet.py  ← polymarket deploy-wallet（Builder Relayer → WALLET-CREATE）
+│   ├── deploy_wallet.py  ← polymarket deploy-wallet（WALLET-CREATE + WALLET 授权批次）
 │   ├── pick.py           ← polymarket pick（交互式单笔下注）
 │   └── trade.py          ← polymarket trade
 ├── config.py             ← 从 .env 读取，signature_type 固定为 3
 ├── relayer_contracts.py  ← 每链 Deposit Wallet factory / implementation
 ├── deposit_wallet_derive.py ← CREATE2 地址推导（对齐 TS derive.ts）
-├── relayer_http.py       ← Relayer REST：/deployed、/submit、/transaction
-├── relayer.py            ← deploy-wallet 编排
+├── relayer_http.py       ← Relayer REST：/deployed、/nonce、/submit、/transaction
+├── relayer.py            ← setup_deposit_wallet 编排
+├── trading_contracts.py  ← Polygon 交易合约地址（approve 用）
+├── deposit_wallet_approvals.py ← 7 笔 approve / setApprovalForAll calldata
+├── deposit_wallet_sign.py      ← EIP-712 WALLET batch 签名
 ├── interactive.py      ← 终端编号选择 / 份额输入 / y-n 确认
 ├── clob.py               ← 构造 ClobClient v2；动态 create_or_derive_api_key
 ├── event_resolver.py     ← URL/slug → Event 元数据（Gamma API）
@@ -125,23 +128,27 @@ polymarket = "polymarket_trade.cli:main"
 
 credentials 仅在内存中流转，不写磁盘，不进日志。
 
-### 3.5 `deploy-wallet`：自实现 Relayer `WALLET-CREATE`（对齐 TS SDK）
+### 3.5 `deploy-wallet`：自实现 Relayer（`WALLET-CREATE` + `WALLET` 批次）
 
-PyPI `py-builder-relayer-client` 0.0.1 仅含 Safe API；本仓库在以下模块**按 TS `@polymarket/builder-relayer-client` `main` 分支移植**：
+本仓库在以下模块**按 TS `@polymarket/builder-relayer-client` / `py-builder-relayer-client` 移植**：
 
-| 模块 | 对应 TS |
-|------|---------|
-| `deposit_wallet_derive.py` | `deriveDepositWallet` / `initCodeHashERC1967` |
-| `relayer_contracts.py` | `src/config/index.ts` 中 `DepositWalletContracts` |
-| `relayer_http.py` | `deployDepositWallet`、`getDeployed(..., "WALLET")`、`pollUntilState` |
-| `relayer.py` | 编排 + 幂等（已部署则 `DepositWalletAlreadyDeployed`） |
+| 模块 | 对应 TS / Python SDK |
+|------|----------------------|
+| `deposit_wallet_derive.py` | `deriveDepositWallet` |
+| `relayer_contracts.py` | `DepositWalletContracts` |
+| `trading_contracts.py` | Polymarket 文档合约地址 |
+| `deposit_wallet_approvals.py` | 合并 approve calldata |
+| `deposit_wallet_sign.py` | `buildDepositWalletBatchRequest` / EIP-712 `Batch` |
+| `relayer_http.py` | `getDeployed`、`getNonce`、`submit`、`pollUntilState` |
+| `relayer.py` | `setup_deposit_wallet`（部署 + 默认授权） |
 
 要点：
 
-1. **POST `/submit` 签名体**：`json.dumps(payload, separators=(",", ":"))` 与 TS `JSON.stringify` 一致，**禁止**使用 Python `str(dict)`。
-2. **轮询终态**：`STATE_MINED`、`STATE_CONFIRMED`（非 `STATE_EXECUTED`）。
-3. **`WALLET-CREATE` 无用户 EIP-712 签名**；仅需 Builder API HMAC + `from`（EOA owner）。
-4. **本期未实现** `executeDepositWalletBatch`（`WALLET` 批次）；approve / 充值仍建议在 polymarket.com 完成。
+1. **POST `/submit` 签名体**：`json.dumps(payload, separators=(",", ":"))` 与 TS `JSON.stringify` 一致。
+2. **轮询终态**：`STATE_MINED`、`STATE_CONFIRMED`。
+3. **`WALLET-CREATE`**：无用户 EIP-712；仅 Builder HMAC + `from`。
+4. **`WALLET` 批次**：EOA 签 EIP-712 `Batch`（domain `DepositWallet` / v1）；`GET /nonce?type=WALLET`；单笔提交 **7** 条授权（pUSD→CTF/Exchange/Adapter；CTF→Exchange `setApprovalForAll`）。**仅 chain_id=137**；Amoy 跳过授权。
+5. **已部署**：不再因已部署而失败；默认仍提交授权（`--skip-approvals` 可跳过）。`deploy_deposit_wallet()` 保留旧语义（已部署则 `DepositWalletAlreadyDeployed`）。
 
 备选：用户仍可在 **polymarket.com Settings** 复制已部署地址。
 
@@ -210,7 +217,7 @@ def place_order(clob: ClobClient, candidate, size=1):
 | 1 | 生成（或已有）一个 EOA 私钥 | `polymarket keygen` | 否 |
 | 2 | 部署 Deposit Wallet（ERC-1967 proxy） | **`polymarket deploy-wallet`**（备选：polymarket.com 注册 / Settings 复制地址） | 是 |
 | 3 | 充值 pUSD 到 Deposit Wallet 地址 | polymarket.com `Deposit` | 是 |
-| 4 | 让 Deposit Wallet 对 CTF Exchange 完成 `approve` | polymarket.com 走一次小额交易 | 是 |
+| 4 | 让 Deposit Wallet 完成 token 授权 | **`deploy-wallet`（默认）** 或 polymarket.com | 是 |
 | 5 | 把私钥和 Deposit Wallet 地址写入 `.env` | 本地编辑器 | 否 |
 | 6 | 预览 → `--execute` 下单 | `polymarket trade` | 是 |
 
@@ -417,4 +424,5 @@ pip install -e ".[dev]"
 | 0.3 | 2026-05-17 | 落地实现：包重命名 `polymarket_event_buy → polymarket_trade`；明确 Deposit Wallet 部署暂走 polymarket.com（Python SDK 0.0.1 限制）；补充「从零到第一笔交易」六步流程；新增 `tests/test_keygen.py`、`tests/test_config.py` |
 | 0.4 | 2026-05-17 | 规划 **`polymarket deploy-wallet`**：架构树、`cli` 注册、Relayer `WALLET-CREATE` 接入清单（§3.5）；用户手册步骤 2 以 CLI 为首选；环境与 CLI §6/§8、测试与安全说明同步；不与 `trade` 耦合 |
 | 0.5 | 2026-05-17 | 落地自实现：`deposit_wallet_derive`、`relayer_http`、`relayer_contracts`；移除对 PyPI `py-builder-relayer-client` Deposit Wallet API 的依赖 |
+| 0.7 | 2026-05-17 | `deploy-wallet` 增加合并 `WALLET` 授权批次（`trading_contracts`、`deposit_wallet_approvals`、`deposit_wallet_sign`）；`--skip-approvals` |
 | 0.6 | 2026-05-17 | 新增 `polymarket pick`：交互式选择 market/outcome、自定义份额、确认后下单；`interactive.py` + 测试 |

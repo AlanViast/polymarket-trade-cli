@@ -29,7 +29,7 @@
 | 子命令 | 说明 |
 |--------|------|
 | `polymarket keygen` | 离线生成新的以太坊私钥与对应地址，输出到终端（不写磁盘）。 |
-| `polymarket deploy-wallet` | 使用与 `trade` 相同的 EOA 私钥，通过 Builder Relayer 发起 **`WALLET-CREATE`**，在链上部署 **Deposit Wallet**（ERC-1967 代理）；将得到的合约地址提示用户写入 `POLYMARKET_DEPOSIT_WALLET`。 |
+| `polymarket deploy-wallet` | 通过 Builder Relayer 部署 **Deposit Wallet**（`WALLET-CREATE`），并默认提交一条 **`WALLET` 批次**完成标准 token 授权；提示用户写入 `POLYMARKET_DEPOSIT_WALLET`。 |
 | `polymarket trade` | 针对指定 Event 执行批量下单（原 `polymarket-event-buy` 功能）。 |
 | `polymarket pick` | 交互式：输入 Event slug，终端选择 Market 与 Outcome，输入份额后确认下单。 |
 
@@ -53,14 +53,14 @@ Address     : 0xDEF456...
 
 ### 3.2 `deploy-wallet` 子命令（代码创建 Deposit Wallet）
 
-> **目标**：在无浏览器操作的前提下完成一次性部署，便于脚本化开户与自动化准备；充值与 ERC-20 `approve` 仍按 §4.1.2 在链上或通过 polymarket.com 完成，`deploy-wallet` **不代替**这两项。
+> **目标**：在无浏览器操作的前提下完成部署与标准授权；**充值 pUSD** 仍须在 polymarket.com（或桥）完成，`deploy-wallet` **不代替**充值。
 
-- **前置条件**：环境中已配置 `POLYMARKET_PRIVATE_KEY`（含义与 `trade --execute` 相同：即将部署的 Deposit Wallet 的 **owner / signer**）。`POLYMARKET_DEPOSIT_WALLET` **不必**在执行本命令前填写；部署成功后用户把输出地址写入该变量。
+- **前置条件**：`POLYMARKET_PRIVATE_KEY` 及 Builder 三件套；`POLYMARKET_DEPOSIT_WALLET` 执行前不必填写。
 - **行为**：
-  1. 使用 Builder Relayer 客户端向 Polymarket 中继提交 Deposit Wallet 创建请求（链上对应 Relayer **`WALLET-CREATE`**）。
-  2. 等待交易确认或以 Relayer/SDK 返回的最终状态为准。
-  3. 将 **Deposit Wallet 合约地址** 打印到标准输出；提示用户写入 `.env` 的 `POLYMARKET_DEPOSIT_WALLET`（可选 `--json` 等结构化输出，由实现与 `--help` 约定）。
-- **幂等与重复执行**：若链上已为该 EOA 存在 Deposit Wallet，实现应检测到并 **报错或打印已有地址**，避免误发重复部署（具体语义以实现为准，并在开发文档中写明）。
+  1. 若未部署：提交 **`WALLET-CREATE`** 并等待确认（可 `--no-wait`）。
+  2. 除非 `--skip-approvals`：在 Polygon（`137`）上提交 **一条 `WALLET` 批次**，合并 7 笔 `approve` / `setApprovalForAll`（pUSD、CTF Exchange、neg-risk Exchange、Collateral Adapter）。
+  3. 打印 Deposit Wallet 地址及部署/授权交易 ID；提示写入 `POLYMARKET_DEPOSIT_WALLET`。
+- **幂等**：若已部署，**不重复** `WALLET-CREATE`，但 **默认仍提交** 授权批次（与网站首次交易等价，链上重复授权通常安全）。
 - **与网站路径的关系**：Relayer/SDK 不可用或用户偏好图形界面时，仍可在 polymarket.com 用同一 EOA 完成等价部署并于 **Settings** 复制地址；代码路径与网站路径 **二选一**。
 - **实现依赖**：以 **当前 PyPI 与官方文档** 为准，`py-builder-relayer-client`（或对 Relayer REST 的等价封装）需提供与 Deposit Wallet 对应的部署与预期地址接口；见 [开发文档](./development.md) §3.5。
 
@@ -68,6 +68,7 @@ Address     : 0xDEF456...
 
 ```
 polymarket deploy-wallet
+polymarket deploy-wallet --skip-approvals
 ```
 
 ### 3.3 `pick` 子命令（交互式单笔下注）
@@ -121,7 +122,7 @@ polymarket trade --event-url <URL> --execute --api-key-nonce 1
 #### 4.1.2 资金与授权要求
 
 - pUSD **必须**存放在 Deposit Wallet 地址，而非 EOA 地址；EOA 上的余额不计入交易买力。
-- 合约授权（ERC-20 `approve`）必须以 Deposit Wallet 为 sender。一次性操作，由用户在 polymarket.com 上走一次小额交易触发；之后所有市场复用同一笔授权。
+- 合约授权必须以 Deposit Wallet 为 sender。首选 `polymarket deploy-wallet` 的 **`WALLET` 批次**；备选 polymarket.com 小额交易触发。
 
 ### 4.2 CLOB API Key：运行时动态派生，无需预配置
 

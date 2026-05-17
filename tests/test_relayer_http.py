@@ -102,6 +102,58 @@ def test_get_deployed_parses_response():
     assert params["type"] == "WALLET"
 
 
+def test_get_wallet_nonce_parses_response():
+    cfg = _cfg()
+    mock_http = MagicMock(spec=httpx.Client)
+    mock_http.get.return_value = httpx.Response(200, json={"nonce": "42"})
+
+    client = RelayerHttpClient(cfg, client=mock_http)
+    assert client.get_wallet_nonce("0xOwner0000000000000000000000000000000001") == "42"
+    params = mock_http.get.call_args.kwargs.get("params") or mock_http.get.call_args[1].get(
+        "params"
+    )
+    assert params["type"] == "WALLET"
+
+
+def test_submit_wallet_batch_posts_compact_json():
+    cfg = _cfg()
+    mock_http = MagicMock(spec=httpx.Client)
+    mock_http.post.return_value = httpx.Response(
+        200,
+        json={"transactionID": "tx-wallet", "state": "STATE_NEW"},
+    )
+    payload = {
+        "type": "WALLET",
+        "from": "0xOwner",
+        "to": "0xFactory",
+        "nonce": "1",
+        "signature": "0xsig",
+        "depositWalletParams": {
+            "depositWallet": "0xWallet",
+            "deadline": "999",
+            "calls": [],
+        },
+    }
+
+    with patch.object(
+        RelayerHttpClient,
+        "_builder_headers",
+        return_value={
+            "POLY_BUILDER_API_KEY": "key",
+            "POLY_BUILDER_SIGNATURE": "sig",
+            "POLY_BUILDER_TIMESTAMP": "1",
+            "POLY_BUILDER_PASSPHRASE": "pass",
+        },
+    ):
+        client = RelayerHttpClient(cfg, client=mock_http)
+        result = client.submit_wallet_batch(payload)
+
+    assert result.transaction_id == "tx-wallet"
+    body = mock_http.post.call_args.kwargs["content"].decode("utf-8")
+    assert body == json.dumps(payload, separators=(",", ":"))
+    assert "depositWalletParams" in body
+
+
 def test_non_200_raises_relayer_api_error():
     cfg = _cfg()
     mock_http = MagicMock(spec=httpx.Client)

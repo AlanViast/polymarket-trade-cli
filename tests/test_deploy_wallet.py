@@ -14,6 +14,7 @@ from polymarket_trade.relayer import (
     DeployWalletResult,
     deploy_deposit_wallet,
     set_relayer_http_client_factory,
+    setup_deposit_wallet,
 )
 from polymarket_trade.relayer_http import SubmitResponse
 
@@ -27,7 +28,6 @@ _VALID_ENV = {
     "POLYMARKET_CHAIN_ID": "137",
 }
 
-# CREATE2 address for _VALID_ENV private key on Polygon (see test_deposit_wallet_derive).
 _DERIVED_WALLET = "0x7a57144fAfde87F5cE4a880D570BAe58eeBC83f2"
 
 
@@ -40,6 +40,7 @@ def _args(**overrides) -> argparse.Namespace:
     defaults = dict(
         json=False,
         no_wait=True,
+        skip_approvals=False,
         max_polls=1,
         poll_frequency_ms=1000,
     )
@@ -51,7 +52,8 @@ class _FakeRelayerHttp:
     def __init__(self, *, expected: str, already_deployed: bool = False) -> None:
         self._expected = expected
         self._already = already_deployed
-        self.submitted = False
+        self.deploy_submitted = False
+        self.approve_submitted = False
 
     def close(self) -> None:
         pass
@@ -62,10 +64,24 @@ class _FakeRelayerHttp:
         return self._already
 
     def submit_wallet_create(self, from_address: str, factory: str) -> SubmitResponse:
-        self.submitted = True
+        self.deploy_submitted = True
         return SubmitResponse(
-            transaction_id="tx-id-1",
-            transaction_hash="0xabc",
+            transaction_id="tx-deploy-1",
+            transaction_hash="0xdeploy",
+            state="STATE_NEW",
+        )
+
+    def get_wallet_nonce(self, owner: str) -> str:
+        return "0"
+
+    def submit_wallet_batch(self, payload: dict) -> SubmitResponse:
+        self.approve_submitted = True
+        assert payload["type"] == "WALLET"
+        assert payload["depositWalletParams"]["depositWallet"] == self._expected
+        assert len(payload["depositWalletParams"]["calls"]) == 7
+        return SubmitResponse(
+            transaction_id="tx-approve-1",
+            transaction_hash="0xapprove",
             state="STATE_NEW",
         )
 
@@ -91,7 +107,8 @@ def test_deploy_wallet_happy_path(monkeypatch, capsys):
     assert rc == 0
     out = capsys.readouterr().out
     assert _DERIVED_WALLET in out
-    assert "tx-id-1" in out
+    assert "tx-deploy-1" in out
+    assert "tx-approve-1" in out
     assert "POLYMARKET_DEPOSIT_WALLET=" in out
 
 
@@ -108,22 +125,38 @@ def test_deploy_wallet_json_output(monkeypatch, capsys):
     assert rc == 0
     assert payload["address"] == _DERIVED_WALLET
     assert payload["alreadyDeployed"] is False
-    assert payload["transactionId"] == "tx-id-1"
+    assert payload["transactionId"] == "tx-deploy-1"
+    assert payload["approveTransactionId"] == "tx-approve-1"
+    assert payload["approvalsSubmitted"] is True
+    assert payload["approvalsSkipped"] is False
 
 
-def test_deploy_wallet_idempotent_when_already_deployed(monkeypatch, capsys):
+def test_deploy_wallet_already_deployed_still_approves(monkeypatch, capsys):
     _apply_env(monkeypatch, _VALID_ENV)
-
-    set_relayer_http_client_factory(
-        lambda cfg: _FakeRelayerHttp(expected=_DERIVED_WALLET, already_deployed=True)
-    )
+    fake = _FakeRelayerHttp(expected=_DERIVED_WALLET, already_deployed=True)
+    set_relayer_http_client_factory(lambda cfg: fake)
 
     rc = deploy_wallet_cmd.run(_args())
 
     assert rc == 0
+    assert fake.deploy_submitted is False
+    assert fake.approve_submitted is True
     out = capsys.readouterr().out
     assert "already deployed" in out.lower()
     assert _DERIVED_WALLET in out
+
+
+def test_deploy_wallet_skip_approvals(monkeypatch, capsys):
+    _apply_env(monkeypatch, _VALID_ENV)
+    fake = _FakeRelayerHttp(expected=_DERIVED_WALLET)
+    set_relayer_http_client_factory(lambda cfg: fake)
+
+    rc = deploy_wallet_cmd.run(_args(skip_approvals=True))
+
+    assert rc == 0
+    assert fake.deploy_submitted is True
+    assert fake.approve_submitted is False
+    assert "skip" in capsys.readouterr().out.lower()
 
 
 def test_deploy_wallet_errors_when_env_missing(monkeypatch, capsys):
@@ -138,15 +171,29 @@ def test_deploy_wallet_errors_when_env_missing(monkeypatch, capsys):
     assert "POLYMARKET_PRIVATE_KEY" in err
 
 
-def test_deploy_deposit_wallet_orchestration(monkeypatch):
+def test_setup_deposit_wallet_orchestration(monkeypatch):
     _apply_env(monkeypatch, _VALID_ENV)
     fake = _FakeRelayerHttp(expected=_DERIVED_WALLET)
     set_relayer_http_client_factory(lambda cfg: fake)
 
     from polymarket_trade.config import Config
 
-    result = deploy_deposit_wallet(Config.from_env(), wait=False)
+    result = setup_deposit_wallet(Config.from_env(), wait=False)
 
-    assert fake.submitted is True
-    assert isinstance(result, DeployWalletResult)
-    assert result.transaction_id == "tx-id-1"
+    assert fake.deploy_submitted is True
+    assert fake.approve_submitted is True
+    assert result.deploy_transaction_id == "tx-deploy-1"
+    assert result.approve_transaction_id == "tx-approve-1"
+    assert result.approvals_submitted is True
+
+
+def test_deploy_deposit_wallet_legacy_raises_when_deployed(monkeypatch):
+    _apply_env(monkeypatch, _VALID_ENV)
+    set_relayer_http_client_factory(
+        lambda cfg: _FakeRelayerHttp(expected=_DERIVED_WALLET, already_deployed=True)
+    )
+
+    from polymarket_trade.config import Config
+
+    with pytest.raises(DepositWalletAlreadyDeployed):
+        deploy_deposit_wallet(Config.from_env(), wait=False)

@@ -13,7 +13,7 @@
 | 命令 | 用途 | 是否需要私钥 / 联网 |
 |------|------|--------------------|
 | `polymarket keygen` | 离线生成一个新的以太坊私钥与地址 | 否 / 否 |
-| `polymarket deploy-wallet` | 通过 Builder Relayer 在链上部署 Deposit Wallet（`WALLET-CREATE`） | 是（私钥 + Builder API）/ 是 |
+| `polymarket deploy-wallet` | 部署 Deposit Wallet（`WALLET-CREATE`）并提交合并的 token 授权批次（`WALLET`） | 是（私钥 + Builder API）/ 是 |
 | `polymarket trade --event-url <URL>` | 预览将下哪些单（不真实下单） | 否 / 是（Gamma + CLOB 只读） |
 | `polymarket trade --event-url <URL> --execute` | 按规则批量下单（POLY_1271） | 是 / 是 |
 | `polymarket pick <slug>` | 交互式选择 Market / Outcome 并买入指定份额 | 下单时需私钥 / 是 |
@@ -25,7 +25,7 @@ keygen  →  得到 EOA 私钥
               ↓
 deploy-wallet  →  得到 Deposit Wallet 地址（写入 POLYMARKET_DEPOSIT_WALLET）
               ↓
-（polymarket.com 充值 pUSD + approve，目前仍建议在网站完成）
+（polymarket.com 充值 pUSD；approve 默认由 deploy-wallet 一笔 WALLET 批次完成）
               ↓
 trade --execute  →  用 Deposit Wallet 下单
 ```
@@ -36,12 +36,16 @@ trade --execute  →  用 Deposit Wallet 下单
 
 ### 做什么
 
-`deploy-wallet` 用你在 `.env` 里配置的 **EOA 私钥**（`POLYMARKET_PRIVATE_KEY`），向 Polymarket **Builder Relayer** 提交一次 **`WALLET-CREATE`** 请求，在 Polygon 上部署 **Deposit Wallet**（ERC-1967 代理合约）。部署成功后，命令会把 **Deposit Wallet 地址** 打印到终端；你需要把它写入 `.env` 的 `POLYMARKET_DEPOSIT_WALLET`，之后 `polymarket trade --execute` 才能用 POLY_1271 签名下单。
+`deploy-wallet` 用你在 `.env` 里配置的 **EOA 私钥**（`POLYMARKET_PRIVATE_KEY`），向 Polymarket **Builder Relayer** 依次：
+
+1. 如需则提交 **`WALLET-CREATE`**，在 Polygon 上部署 **Deposit Wallet**（ERC-1967 代理）。
+2. 提交 **一条 `WALLET` 批次**，合并 7 笔标准授权（pUSD `approve` + CTF `setApprovalForAll`，覆盖标准 / neg-risk Exchange 与 Collateral Adapter）。
+
+钱包已部署时仍会默认提交授权批次（可用 `--skip-approvals` 跳过）。成功后把 **Deposit Wallet 地址** 写入 `POLYMARKET_DEPOSIT_WALLET`，即可 `trade --execute` / `pick` 下单。
 
 本命令 **不会**：
 
 - 往钱包充值 pUSD（见下文步骤 3）
-- 代替 Deposit Wallet 对 CTF Exchange 做 `approve`（见步骤 4）
 - 自动修改 `.env` 文件（请自行粘贴地址）
 
 `trade` **不会** 在下单时顺带部署 Deposit Wallet；必须先完成 `deploy-wallet`（或网站等价流程），再配置 `POLYMARKET_DEPOSIT_WALLET`。
@@ -87,12 +91,16 @@ polymarket deploy-wallet --no-wait
 
 # 调整轮询（默认 --max-polls 60，--poll-frequency-ms 2000）
 polymarket deploy-wallet --max-polls 30 --poll-frequency-ms 3000
+
+# 只部署，不提交 token 授权批次
+polymarket deploy-wallet --skip-approvals
 ```
 
 | 参数 | 说明 |
 |------|------|
-| `--json` | 输出 JSON，字段含 `address`、`alreadyDeployed`、`transactionId`、`transactionHash`。 |
+| `--json` | 输出 JSON，含 `address`、`alreadyDeployed`、部署/授权交易 ID 等。 |
 | `--no-wait` | 提交后立即返回，不调用 Relayer 轮询确认。 |
+| `--skip-approvals` | 跳过 `WALLET` 授权批次（仅部署或仅确认已部署）。 |
 | `--max-polls` | 等待确认时的最大轮询次数（默认 `60`）。 |
 | `--poll-frequency-ms` | 轮询间隔毫秒（默认 `2000`，SDK 侧要求 ≥ 1000）。 |
 
@@ -109,8 +117,8 @@ Transaction Hash: 0x...
 Next steps:
   1. Write the address above into your .env:
        POLYMARKET_DEPOSIT_WALLET=0x1234...abcd
-  2. Fund the Deposit Wallet with pUSD and approve CTF Exchange
-     (currently done via polymarket.com — see README step 3 & 4).
+  2. CTF / Exchange approvals were submitted with this command (unless --skip-approvals).
+  3. Fund the Deposit Wallet with pUSD via polymarket.com Deposit.
 ```
 
 链上已存在同一 EOA 的 Deposit Wallet（幂等，退出码仍为 `0`）：
@@ -145,7 +153,8 @@ Deposit Wallet : 0x1234...abcd
 `deploy-wallet` 使用仓库内自实现逻辑（对齐 TS `@polymarket/builder-relayer-client`）：
 
 - **CREATE2 地址推导**：`deposit_wallet_derive.py`（与 TS `deriveDepositWalletAddress` 一致）
-- **Relayer HTTP**：`relayer_http.py`（`GET /deployed?type=WALLET`、`POST /submit` 提交 `WALLET-CREATE`、轮询交易状态）
+- **Relayer HTTP**：`relayer_http.py`（`GET /deployed`、`GET /nonce`、`POST /submit` 的 `WALLET-CREATE` 与 `WALLET` 批次、轮询）
+- **授权批次**：`trading_contracts.py`、`deposit_wallet_approvals.py`、`deposit_wallet_sign.py`（7 笔 approve 合并为一条 `WALLET`）
 - **Builder 鉴权**：`py-builder-signing-sdk`（`POLY_BUILDER_*` 三件套）
 
 **不依赖** PyPI `py-builder-relayer-client` 的 Deposit Wallet 方法。
@@ -213,9 +222,11 @@ POLYMARKET_DEPOSIT_WALLET=0x...
 
 > ⚠ 资金**必须**在 Deposit Wallet 上。EOA 上的 pUSD **不会**计入 CLOB 买力。
 
-### 步骤 4：从 Deposit Wallet 授权交易合约
+### 步骤 4：授权交易合约（默认由 CLI 完成）
 
-在 polymarket.com 完成一次小额交易（或走授权流程），让 Deposit Wallet 对 CTF Exchange 完成 `approve`。一次性操作，之后可复用。
+在 Polygon mainnet（`137`）上执行 `polymarket deploy-wallet` 时，会默认提交一条 **`WALLET` 批次**，为 Deposit Wallet 完成 pUSD / CTF 对 Exchange 与 Adapter 的标准授权。已部署的钱包再次运行该命令也会提交授权（除非 `--skip-approvals`）。
+
+备选：在 polymarket.com 完成一次小额交易，由网站代发等价授权。
 
 > ⚠ 授权必须由 **Deposit Wallet** 发出。EOA 的 `approve()` **无效**。
 
@@ -322,9 +333,9 @@ pytest
 | `deploy-wallet` 退出码 `1`，Relayer HTTP 错误 | 检查 Builder 凭证、网络、`POLYMARKET_RELAYER_URL`；确认 Relayer 返回 200。 |
 | `deploy-wallet` 退出码 `2`，提示缺少 Builder 凭证 | 在 `.env` 填写 `POLY_BUILDER_API_KEY` / `POLY_BUILDER_API_SECRET` / `POLY_BUILDER_PASSPHRASE`。 |
 | `deploy-wallet` 退出码 `2`，不支持的 chain_id | 当前支持 Polygon `137` 与 Amoy `80002`。 |
-| `deploy-wallet` 显示 already deployed | 正常：该 EOA 已有 Deposit Wallet；把打印的地址写入 `POLYMARKET_DEPOSIT_WALLET` 即可。 |
+| `deploy-wallet` 显示 already deployed | 正常：跳过部署，仍会默认提交授权批次；把地址写入 `POLYMARKET_DEPOSIT_WALLET`。 |
 | `--execute requires the following env vars: ...` | 检查 `POLYMARKET_PRIVATE_KEY` 与 `POLYMARKET_DEPOSIT_WALLET`（须先完成步骤 2）。 |
 | 订单 `not enough balance` | pUSD 须在 **Deposit Wallet**；工具下单前会自动 sync CLOB 余额缓存。 |
 | 订单 `invalid signature` | `POLYMARKET_DEPOSIT_WALLET` 须为 Deposit Wallet 地址，不能填 EOA。 |
-| 订单 `allowance missing` | 在 polymarket.com 用 Deposit Wallet 完成一次交易以触发 `approve`。 |
+| 订单 `allowance missing` | 运行 `polymarket deploy-wallet`（勿加 `--skip-approvals`），或于 polymarket.com 完成一次交易触发授权。 |
 | Gamma 找不到 event | 确认 URL 来自当前可访问的活动页，slug 拼写正确。 |

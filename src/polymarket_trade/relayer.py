@@ -1,29 +1,30 @@
-"""Deposit Wallet deployment via Builder Relayer (``WALLET-CREATE``).
-
-Native Python implementation aligned with ``@polymarket/builder-relayer-client``
-TypeScript SDK — does not depend on ``py-builder-relayer-client`` Deposit Wallet APIs.
-"""
+"""Deposit Wallet setup via Builder Relayer — deploy (``WALLET-CREATE``) and approvals (``WALLET``)."""
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import Callable, Optional
 
 from .config import Config
+from .deposit_wallet_approvals import build_all_approval_calls
 from .deposit_wallet_derive import derive_deposit_wallet
+from .deposit_wallet_sign import build_wallet_batch_payload, sign_deposit_wallet_batch
 from .relayer_contracts import get_deposit_wallet_contracts
 from .relayer_http import (
-    RelayerApiError,
     RelayerHttpClient,
     STATE_CONFIRMED,
     STATE_FAILED,
     STATE_MINED,
     owner_address_from_private_key,
 )
+from .trading_contracts import get_trading_contracts
+
+DEFAULT_BATCH_DEADLINE_SEC = 600
 
 
 class DepositWalletAlreadyDeployed(RuntimeError):
-    """A Deposit Wallet already exists on-chain for this EOA."""
+    """Legacy: raised only by :func:`deploy_deposit_wallet` when wallet exists."""
 
     def __init__(self, address: str) -> None:
         super().__init__(f"Deposit Wallet {address} is already deployed.")
@@ -38,6 +39,18 @@ class DeployWalletResult:
     already_deployed: bool
 
 
+@dataclass(frozen=True)
+class SetupDepositWalletResult:
+    address: str
+    deploy_transaction_id: Optional[str]
+    deploy_transaction_hash: Optional[str]
+    already_deployed: bool
+    approve_transaction_id: Optional[str]
+    approve_transaction_hash: Optional[str]
+    approvals_submitted: bool
+    approvals_skipped: bool
+
+
 RelayerClientFactory = Callable[[Config], RelayerHttpClient]
 
 _default_factory: RelayerClientFactory = RelayerHttpClient
@@ -49,20 +62,10 @@ def set_relayer_http_client_factory(factory: Optional[RelayerClientFactory]) -> 
     _default_factory = factory or RelayerHttpClient
 
 
-# Backward-compatible alias used by existing tests
 set_relay_client_factory = set_relayer_http_client_factory
 
 
-def deploy_deposit_wallet(
-    cfg: Config,
-    *,
-    wait: bool = True,
-    poll_states: tuple[str, ...] = (STATE_MINED, STATE_CONFIRMED),
-    fail_state: str = STATE_FAILED,
-    max_polls: int = 60,
-    poll_frequency_ms: int = 2000,
-) -> DeployWalletResult:
-    """Deploy a Deposit Wallet for ``cfg.private_key`` via Builder Relayer."""
+def _require_deploy_wallet_config(cfg: Config) -> None:
     if not cfg.private_key:
         raise RuntimeError(
             "POLYMARKET_PRIVATE_KEY is required for deploy-wallet. "
@@ -75,6 +78,162 @@ def deploy_deposit_wallet(
         )
     if not cfg.relayer_url:
         raise RuntimeError("POLYMARKET_RELAYER_URL is required for deploy-wallet.")
+
+
+def approve_deposit_wallet(
+    cfg: Config,
+    *,
+    wallet_address: str,
+    wait: bool = True,
+    poll_states: tuple[str, ...] = (STATE_MINED, STATE_CONFIRMED),
+    fail_state: str = STATE_FAILED,
+    max_polls: int = 60,
+    poll_frequency_ms: int = 2000,
+    deadline_sec: int = DEFAULT_BATCH_DEADLINE_SEC,
+    client: RelayerHttpClient | None = None,
+) -> tuple[Optional[str], Optional[str]]:
+    """Submit a single ``WALLET`` batch with all standard token approvals.
+
+    Returns ``(transaction_id, transaction_hash)``.
+    """
+    trading = get_trading_contracts(cfg.chain_id)
+    if trading is None:
+        raise ValueError(
+            f"Token approvals are not configured for chain_id={cfg.chain_id}. "
+            "Use Polygon mainnet (137) or pass --skip-approvals."
+        )
+
+    owner = owner_address_from_private_key(cfg.private_key)
+    wallet_contracts = get_deposit_wallet_contracts(cfg.chain_id)
+    calls = build_all_approval_calls(trading)
+    deadline = str(int(time.time()) + deadline_sec)
+
+    owns_client = client is None
+    relayer = client or _default_factory(cfg)
+    try:
+        nonce = relayer.get_wallet_nonce(owner)
+        signature = sign_deposit_wallet_batch(
+            cfg.private_key,
+            chain_id=cfg.chain_id,
+            wallet_address=wallet_address,
+            nonce=nonce,
+            deadline=deadline,
+            calls=calls,
+        )
+        payload = build_wallet_batch_payload(
+            from_address=owner,
+            factory=wallet_contracts.factory,
+            wallet_address=wallet_address,
+            nonce=nonce,
+            deadline=deadline,
+            signature=signature,
+            calls=calls,
+        )
+        resp = relayer.submit_wallet_batch(payload)
+        transaction_id = resp.transaction_id or None
+        transaction_hash = resp.transaction_hash
+
+        if wait and transaction_id:
+            relayer.poll_until_state(
+                transaction_id,
+                states=poll_states,
+                fail_state=fail_state,
+                max_polls=max_polls,
+                poll_frequency_ms=poll_frequency_ms,
+            )
+
+        return transaction_id, transaction_hash
+    finally:
+        if owns_client:
+            relayer.close()
+
+
+def setup_deposit_wallet(
+    cfg: Config,
+    *,
+    skip_approvals: bool = False,
+    wait: bool = True,
+    poll_states: tuple[str, ...] = (STATE_MINED, STATE_CONFIRMED),
+    fail_state: str = STATE_FAILED,
+    max_polls: int = 60,
+    poll_frequency_ms: int = 2000,
+) -> SetupDepositWalletResult:
+    """Deploy Deposit Wallet if needed, then submit merged approval batch."""
+    _require_deploy_wallet_config(cfg)
+
+    owner = owner_address_from_private_key(cfg.private_key)
+    wallet_contracts = get_deposit_wallet_contracts(cfg.chain_id)
+    wallet_address = derive_deposit_wallet(
+        owner, wallet_contracts.factory, wallet_contracts.implementation
+    )
+
+    deploy_tx_id: Optional[str] = None
+    deploy_tx_hash: Optional[str] = None
+    already_deployed = False
+    approve_tx_id: Optional[str] = None
+    approve_tx_hash: Optional[str] = None
+    approvals_submitted = False
+    approvals_skipped = False
+
+    client = _default_factory(cfg)
+    try:
+        if client.get_deployed(wallet_address, wallet_type="WALLET"):
+            already_deployed = True
+        else:
+            resp = client.submit_wallet_create(owner, wallet_contracts.factory)
+            deploy_tx_id = resp.transaction_id or None
+            deploy_tx_hash = resp.transaction_hash
+            if wait and deploy_tx_id:
+                client.poll_until_state(
+                    deploy_tx_id,
+                    states=poll_states,
+                    fail_state=fail_state,
+                    max_polls=max_polls,
+                    poll_frequency_ms=poll_frequency_ms,
+                )
+
+        if skip_approvals:
+            approvals_skipped = True
+        elif get_trading_contracts(cfg.chain_id) is None:
+            approvals_skipped = True
+        else:
+            approve_tx_id, approve_tx_hash = approve_deposit_wallet(
+                cfg,
+                wallet_address=wallet_address,
+                wait=wait,
+                poll_states=poll_states,
+                fail_state=fail_state,
+                max_polls=max_polls,
+                poll_frequency_ms=poll_frequency_ms,
+                client=client,
+            )
+            approvals_submitted = True
+
+        return SetupDepositWalletResult(
+            address=wallet_address,
+            deploy_transaction_id=deploy_tx_id,
+            deploy_transaction_hash=deploy_tx_hash,
+            already_deployed=already_deployed,
+            approve_transaction_id=approve_tx_id,
+            approve_transaction_hash=approve_tx_hash,
+            approvals_submitted=approvals_submitted,
+            approvals_skipped=approvals_skipped,
+        )
+    finally:
+        client.close()
+
+
+def deploy_deposit_wallet(
+    cfg: Config,
+    *,
+    wait: bool = True,
+    poll_states: tuple[str, ...] = (STATE_MINED, STATE_CONFIRMED),
+    fail_state: str = STATE_FAILED,
+    max_polls: int = 60,
+    poll_frequency_ms: int = 2000,
+) -> DeployWalletResult:
+    """Deploy only (legacy API). Raises if wallet already exists."""
+    _require_deploy_wallet_config(cfg)
 
     owner = owner_address_from_private_key(cfg.private_key)
     contracts = get_deposit_wallet_contracts(cfg.chain_id)
