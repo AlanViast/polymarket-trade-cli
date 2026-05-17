@@ -124,6 +124,7 @@ def _populate_from_response(attempt: TradeAttempt, resp: Any) -> None:
         attempt.order_id = (
             resp.get("orderID") or resp.get("order_id") or resp.get("id")
         )
+        attempt.transaction_hashes = _extract_transaction_hashes(resp)
         if not attempt.success and attempt.error is None:
             attempt.error = (
                 resp.get("errorMsg")
@@ -132,3 +133,15 @@ def _populate_from_response(attempt: TradeAttempt, resp: Any) -> None:
             )
     else:
         attempt.success = True
+
+
+def _extract_transaction_hashes(resp: dict[str, Any]) -> list[str]:
+    raw = (
+        resp.get("transactionsHashes")
+        or resp.get("transactionHashes")
+        or resp.get("transactions_hashes")
+        or []
+    )
+    if not isinstance(raw, list):
+        return []
+    return [str(h) for h in raw if h]

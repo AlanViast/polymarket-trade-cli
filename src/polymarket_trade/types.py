@@ -70,4 +70,5 @@ class TradeAttempt:
     side: str = "BUY"
     success: bool = False
     order_id: str | None = None
+    transaction_hashes: list[str] = field(default_factory=list)
     error: str | None = None

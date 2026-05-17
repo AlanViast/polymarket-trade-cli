@@ -38,14 +38,22 @@ def render_report(attempts: list[TradeAttempt]) -> str:
     ]
     for a in attempts:
         flag = "OK " if a.success else "ERR"
-        info = a.order_id or a.error or ""
         price_label = "bid" if a.side == "SELL" else "ask"
         lines.append(
             f"  [{flag}] {_clip(a.question, 50):<50} "
             f"{_clip(a.outcome_name, 20):<20} "
-            f"{price_label}={a.best_ask} size={a.size} -> {info}"
+            f"{price_label}={a.best_ask} size={a.size} -> {_format_result(a)}"
         )
+        if a.success and a.transaction_hashes:
+            for tx_hash in a.transaction_hashes:
+                lines.append(f"         transactionsHashes: {tx_hash}")
     return "\n".join(lines)
+
+
+def _format_result(attempt: TradeAttempt) -> str:
+    if not attempt.success:
+        return attempt.error or ""
+    return attempt.order_id or ""
 
 
 def _clip(text: str, n: int) -> str:
