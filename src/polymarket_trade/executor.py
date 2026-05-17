@@ -1,0 +1,86 @@
+"""Order placement — turn Candidates into live BUY orders on the CLOB.
+
+Built against ``py-clob-client-v2``. Orders are placed with
+``signatureType = POLY_1271`` (3) and ``maker = signer = deposit_wallet`` —
+ERC-1271 verifies the wrapped signature on-chain via the deposit wallet
+proxy. See ``docs/development.md`` §6.2 for the signing details.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+
+from .types import Candidate, TradeAttempt
+
+DEFAULT_SIZE = Decimal("1")
+
+
+def place_order(
+    client: Any,
+    candidate: Candidate,
+    size: Decimal = DEFAULT_SIZE,
+) -> TradeAttempt:
+    """Place a BUY limit order at the candidate's snapshot best-ask price.
+
+    Per requirements: size = 1 share, one order per market. We place a GTC
+    limit at the observed best ask — equivalent to "take the top of book"
+    while bounding worst-case slippage to that price.
+    """
+    attempt = TradeAttempt(
+        market_id=candidate.market.market_id,
+        question=candidate.market.question,
+        outcome_name=candidate.outcome.name,
+        token_id=candidate.outcome.token_id,
+        best_ask=candidate.best_ask,
+        size=size,
+    )
+
+    try:
+        from py_clob_client_v2 import (
+            OrderArgs,
+            OrderType,
+            PartialCreateOrderOptions,
+            Side,
+        )
+    except Exception as exc:
+        attempt.error = f"py-clob-client-v2 not available: {exc}"
+        return attempt
+
+    try:
+        args = OrderArgs(
+            token_id=candidate.outcome.token_id,
+            price=float(candidate.best_ask),
+            size=float(size),
+            side=Side.BUY,
+        )
+        resp = client.create_and_post_order(
+            args,
+            options=PartialCreateOrderOptions(neg_risk=None),
+            order_type=OrderType.GTC,
+        )
+        _populate_from_response(attempt, resp)
+    except Exception as exc:
+        attempt.error = str(exc)
+    return attempt
+
+
+def _populate_from_response(attempt: TradeAttempt, resp: Any) -> None:
+    if isinstance(resp, dict):
+        success = resp.get("success")
+        if success is None:
+            success = bool(
+                resp.get("orderID") or resp.get("order_id") or resp.get("id")
+            )
+        attempt.success = bool(success)
+        attempt.order_id = (
+            resp.get("orderID") or resp.get("order_id") or resp.get("id")
+        )
+        if not attempt.success and attempt.error is None:
+            attempt.error = (
+                resp.get("errorMsg")
+                or resp.get("error")
+                or f"unexpected response: {resp!r}"
+            )
+    else:
+        attempt.success = True

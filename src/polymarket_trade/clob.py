@@ -1,0 +1,76 @@
+"""CLOB v2 client factory — POLY_1271 trading only.
+
+Two flavors:
+- ``build_public_clob``: host-only client, sufficient for ``get_order_book`` and
+  other public read endpoints. No private key needed.
+- ``build_authenticated_clob``: fully authenticated POLY_1271 client. Derives
+  L2 API credentials on the fly via ``create_or_derive_api_key`` so the user
+  never has to copy/paste apiKey/secret/passphrase from anywhere.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .config import Config, SIGNATURE_TYPE_POLY_1271
+
+
+def build_public_clob(cfg: Config) -> Any:
+    """Public, unauthenticated CLOB client (host + chain only)."""
+    from py_clob_client_v2 import ClobClient
+
+    return ClobClient(host=cfg.clob_api_url, chain_id=cfg.chain_id)
+
+
+def build_authenticated_clob(cfg: Config) -> Any:
+    """Authenticated POLY_1271 CLOB client.
+
+    Requires:
+    - ``cfg.private_key``  — EOA private key, also Deposit Wallet owner/signer.
+    - ``cfg.deposit_wallet`` — pre-deployed Deposit Wallet address (see
+      ``docs/development.md`` §4 for the one-time bootstrap procedure).
+    """
+    if not cfg.private_key:
+        raise RuntimeError(
+            "POLYMARKET_PRIVATE_KEY is required to place orders. "
+            "Run `polymarket keygen` if you do not have one yet."
+        )
+    if not cfg.deposit_wallet:
+        raise RuntimeError(
+            "POLYMARKET_DEPOSIT_WALLET is required for POLY_1271 trading. "
+            "Deploy a deposit wallet with `polymarket deploy-wallet` (or via "
+            "polymarket.com Settings) and copy its address into your .env."
+        )
+
+    from py_clob_client_v2 import ClobClient
+
+    bootstrap = ClobClient(
+        host=cfg.clob_api_url,
+        chain_id=cfg.chain_id,
+        key=cfg.private_key,
+    )
+    creds = bootstrap.create_or_derive_api_key(nonce=cfg.api_key_nonce)
+
+    return ClobClient(
+        host=cfg.clob_api_url,
+        chain_id=cfg.chain_id,
+        key=cfg.private_key,
+        creds=creds,
+        signature_type=SIGNATURE_TYPE_POLY_1271,
+        funder=cfg.deposit_wallet,
+    )
+
+
+def sync_collateral_balance(clob: Any) -> None:
+    """Refresh CLOB's cached collateral balance for the deposit wallet.
+
+    Required after funding/approval changes; safe to call before any order.
+    """
+    from py_clob_client_v2 import AssetType, BalanceAllowanceParams
+
+    try:
+        clob.update_balance_allowance(
+            BalanceAllowanceParams(asset_type=AssetType.COLLATERAL)
+        )
+    except Exception:
+        pass

@@ -1,0 +1,306 @@
+# polymarket
+
+[Polymarket](https://polymarket.com) 命令行工具：离线生成私钥、通过代码部署 **Deposit Wallet**，以及对单个 Event 批量下单。
+
+仅使用 **Deposit Wallet（POLY_1271）** 流程：订单签名类型固定为 `3`，CLOB API Key 在运行时自动派生，无需手动配置 `CLOB_API_KEY` / `CLOB_SECRET` / `CLOB_PASS_PHRASE`。
+
+> 执行 `trade --execute` 前请先阅读 [需求文档](docs/requirements.md) 与 [开发文档](docs/development.md)。**本工具不构成任何投资建议。**
+
+---
+
+## 子命令一览
+
+| 命令 | 用途 | 是否需要私钥 / 联网 |
+|------|------|--------------------|
+| `polymarket keygen` | 离线生成一个新的以太坊私钥与地址 | 否 / 否 |
+| `polymarket deploy-wallet` | 通过 Builder Relayer 在链上部署 Deposit Wallet（`WALLET-CREATE`） | 是（私钥 + Builder API）/ 是 |
+| `polymarket trade --event-url <URL>` | 预览将下哪些单（不真实下单） | 否 / 是（Gamma + CLOB 只读） |
+| `polymarket trade --event-url <URL> --execute` | 真实下单（POLY_1271） | 是 / 是 |
+
+命令之间的关系：
+
+```
+keygen  →  得到 EOA 私钥
+              ↓
+deploy-wallet  →  得到 Deposit Wallet 地址（写入 POLYMARKET_DEPOSIT_WALLET）
+              ↓
+（polymarket.com 充值 pUSD + approve，目前仍建议在网站完成）
+              ↓
+trade --execute  →  用 Deposit Wallet 下单
+```
+
+---
+
+## `polymarket deploy-wallet` 说明
+
+### 做什么
+
+`deploy-wallet` 用你在 `.env` 里配置的 **EOA 私钥**（`POLYMARKET_PRIVATE_KEY`），向 Polymarket **Builder Relayer** 提交一次 **`WALLET-CREATE`** 请求，在 Polygon 上部署 **Deposit Wallet**（ERC-1967 代理合约）。部署成功后，命令会把 **Deposit Wallet 地址** 打印到终端；你需要把它写入 `.env` 的 `POLYMARKET_DEPOSIT_WALLET`，之后 `polymarket trade --execute` 才能用 POLY_1271 签名下单。
+
+本命令 **不会**：
+
+- 往钱包充值 pUSD（见下文步骤 3）
+- 代替 Deposit Wallet 对 CTF Exchange 做 `approve`（见步骤 4）
+- 自动修改 `.env` 文件（请自行粘贴地址）
+
+`trade` **不会** 在下单时顺带部署 Deposit Wallet；必须先完成 `deploy-wallet`（或网站等价流程），再配置 `POLYMARKET_DEPOSIT_WALLET`。
+
+### 需要什么环境变量
+
+仅 **`deploy-wallet`** 会用到 Builder Relayer 相关变量；**`trade` 不需要** 下面这些。
+
+| 变量 | 必填 | 说明 |
+|------|------|------|
+| `POLYMARKET_PRIVATE_KEY` | 是 | EOA 私钥（`0x` 前缀）；也是即将部署的 Deposit Wallet 的 owner / signer。 |
+| `POLY_BUILDER_API_KEY` | 是 | Polymarket Builder API Key。 |
+| `POLY_BUILDER_API_SECRET` | 是 | Builder API Secret。 |
+| `POLY_BUILDER_PASSPHRASE` | 是 | Builder API Passphrase。 |
+| `POLYMARKET_RELAYER_URL` | 否 | Relayer 地址，默认 `https://relayer-v2.polymarket.com`。 |
+| `POLYMARKET_CHAIN_ID` | 否 | 链 ID，默认 `137`（Polygon mainnet）。 |
+| `POLYMARKET_DEPOSIT_WALLET` | 否 | **执行前不必填写**；成功后再把输出地址写入此处。 |
+
+Builder 凭证在 [Polymarket 开发者 / Builder 文档](https://docs.polymarket.com) 中申请；具体入口以官网为准。
+
+示例（`.env` 片段）：
+
+```env
+POLYMARKET_PRIVATE_KEY=0xabc123...
+POLYMARKET_CHAIN_ID=137
+POLYMARKET_RELAYER_URL=https://relayer-v2.polymarket.com
+POLY_BUILDER_API_KEY=your-key
+POLY_BUILDER_API_SECRET=your-secret
+POLY_BUILDER_PASSPHRASE=your-passphrase
+```
+
+### 用法与参数
+
+```bash
+# 标准用法：提交部署并轮询链上确认（默认最多约 2 分钟）
+polymarket deploy-wallet
+
+# 机器可读输出（脚本 / CI 用）
+polymarket deploy-wallet --json
+
+# 只提交 Relayer 请求，不等待确认
+polymarket deploy-wallet --no-wait
+
+# 调整轮询（默认 --max-polls 60，--poll-frequency-ms 2000）
+polymarket deploy-wallet --max-polls 30 --poll-frequency-ms 3000
+```
+
+| 参数 | 说明 |
+|------|------|
+| `--json` | 输出 JSON，字段含 `address`、`alreadyDeployed`、`transactionId`、`transactionHash`。 |
+| `--no-wait` | 提交后立即返回，不调用 Relayer 轮询确认。 |
+| `--max-polls` | 等待确认时的最大轮询次数（默认 `60`）。 |
+| `--poll-frequency-ms` | 轮询间隔毫秒（默认 `2000`，SDK 侧要求 ≥ 1000）。 |
+
+### 输出示例
+
+成功部署（人类可读）：
+
+```
+Deposit Wallet deployment submitted.
+Deposit Wallet : 0x1234...abcd
+Transaction ID : tx-id-...
+Transaction Hash: 0x...
+
+Next steps:
+  1. Write the address above into your .env:
+       POLYMARKET_DEPOSIT_WALLET=0x1234...abcd
+  2. Fund the Deposit Wallet with pUSD and approve CTF Exchange
+     (currently done via polymarket.com — see README step 3 & 4).
+```
+
+链上已存在同一 EOA 的 Deposit Wallet（幂等，退出码仍为 `0`）：
+
+```
+Deposit Wallet already deployed — skipping submission.
+Deposit Wallet : 0x1234...abcd
+...
+```
+
+`--json` 示例：
+
+```json
+{
+  "address": "0x1234...abcd",
+  "alreadyDeployed": false,
+  "transactionId": "tx-id-...",
+  "transactionHash": "0x..."
+}
+```
+
+### 退出码
+
+| 码 | 含义 |
+|----|------|
+| `0` | 部署已提交或链上已存在 Deposit Wallet（已打印地址）。 |
+| `2` | 配置错误（例如缺少 `POLYMARKET_PRIVATE_KEY` 或 Builder 三件套）。 |
+| `3` | 当前安装的 `py-builder-relayer-client` **尚不支持** Deposit Wallet API（见下节）。 |
+
+### SDK 与备选路径
+
+当前 PyPI 上的 **`py-builder-relayer-client` 0.0.1** 仅封装了旧版 **Safe** 部署接口，**没有** `deploy_deposit_wallet` / `get_expected_deposit_wallet`。在此情况下运行 `deploy-wallet` 会以退出码 **`3`** 报错，并提示升级 SDK 或改走网站。
+
+**备选（网站）**：在 SDK 未就绪或你更习惯图形界面时，仍可在 [polymarket.com](https://polymarket.com) 用同一 EOA 登录/注册，由平台部署 Deposit Wallet，并在 **Settings** 复制地址到 `POLYMARKET_DEPOSIT_WALLET`。两种方式二选一，同一私钥应对应同一套链上钱包。
+
+当官方发布支持 Deposit Wallet 的 Python SDK 版本后，升级依赖即可让本命令生效，**无需改** `trade` 的用法：
+
+```bash
+pip install -U py-builder-relayer-client
+```
+
+---
+
+## 安装
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+cp .env.example .env
+# 编辑 .env：至少填 POLYMARKET_PRIVATE_KEY；若要用 deploy-wallet，再填 Builder 三件套
+```
+
+---
+
+## 从零到第一笔交易（完整 6 步）
+
+> 若你已有 Deposit Wallet 地址和 pUSD / 授权，可直接跳到 **步骤 5**。
+
+### 步骤 1：生成（或选择）一个 EOA 私钥
+
+```bash
+polymarket keygen
+```
+
+输出示例：
+
+```
+Private Key : 0xabc123...
+Address     : 0xDEF456...
+```
+
+将私钥保存到安全位置（密码管理器、硬件钱包等）。它**只显示一次**，并写入 `.env` 的 `POLYMARKET_PRIVATE_KEY`。
+
+### 步骤 2：部署 Deposit Wallet
+
+**方式 A — 命令行（推荐，需 Builder API + 支持 Deposit Wallet 的 SDK 版本）**
+
+1. 在 `.env` 中配置 `POLYMARKET_PRIVATE_KEY` 以及 `POLY_BUILDER_API_KEY` / `POLY_BUILDER_API_SECRET` / `POLY_BUILDER_PASSPHRASE`（见上文 [`deploy-wallet` 说明](#polymarket-deploy-wallet-说明)）。
+2. 执行：
+
+```bash
+polymarket deploy-wallet
+```
+
+3. 将输出的 **Deposit Wallet 地址**（不是 EOA 地址）写入 `.env`：
+
+```env
+POLYMARKET_DEPOSIT_WALLET=0x...
+```
+
+**方式 B — 网站（SDK 暂不支持或更习惯网页时）**
+
+1. 访问 [polymarket.com](https://polymarket.com)，用步骤 1 的私钥连接钱包。
+2. 按提示创建账户，平台会部署 Deposit Wallet（ERC-1967 代理）。
+3. 在 **Settings** 复制 **Deposit Wallet 地址**，写入 `POLYMARKET_DEPOSIT_WALLET`。
+
+### 步骤 3：往 Deposit Wallet 充值 pUSD
+
+通过 polymarket.com 的 **Deposit** 把 pUSD 充到 **Deposit Wallet 地址**。
+
+> ⚠ 资金**必须**在 Deposit Wallet 上。EOA 上的 pUSD **不会**计入 CLOB 买力。
+
+### 步骤 4：从 Deposit Wallet 授权交易合约
+
+在 polymarket.com 完成一次小额交易（或走授权流程），让 Deposit Wallet 对 CTF Exchange 完成 `approve`。一次性操作，之后可复用。
+
+> ⚠ 授权必须由 **Deposit Wallet** 发出。EOA 的 `approve()` **无效**。
+
+### 步骤 5：确认 `.env` 交易相关配置
+
+`trade --execute` 至少需要：
+
+```env
+POLYMARKET_PRIVATE_KEY=0xabc123...
+POLYMARKET_DEPOSIT_WALLET=0x...   # 步骤 2 得到
+
+POLYMARKET_CHAIN_ID=137
+CLOB_API_URL=https://clob.polymarket.com
+GAMMA_API_URL=https://gamma-api.polymarket.com
+
+MIN_PROB=0.80
+MAX_PROB=0.95
+POLYMARKET_API_KEY_NONCE=0
+```
+
+> ⚠ **不需要** `CLOB_API_KEY` / `CLOB_SECRET` / `CLOB_PASS_PHRASE` —— `trade` 会用私钥在运行时派生。
+
+### 步骤 6：预览 → 执行
+
+先预览（默认干跑，可不配私钥）：
+
+```bash
+polymarket trade --event-url https://polymarket.com/sports/nba/nba-phi-nyk-2026-05-06
+```
+
+输出示例：
+
+```
+Resolving event slug: nba-phi-nyk-2026-05-06
+Event: NBA — PHI @ NYK 2026-05-06 (id=12345, markets=5)
+
+Preview — 2 order(s) to place:
+
+Market                                                       Outcome                       BestAsk  Size
+-------------------------------------------------------------------------------------------------------
+Will PHI win?                                                Yes                              0.83     1
+Total points over 220.5?                                     Under                            0.91     1
+
+[Dry-run] No orders placed. Re-run with --execute to place them.
+```
+
+确认后真实下单：
+
+```bash
+polymarket trade --event-url https://polymarket.com/sports/nba/nba-phi-nyk-2026-05-06 --execute
+```
+
+---
+
+## 常用选项
+
+```bash
+# 自定义概率窗口
+polymarket trade --event-url <URL> --min-prob 0.85 --max-prob 0.95 --execute
+
+# 轮换 CLOB API Key（用不同 nonce 派生一套新的 credentials）
+polymarket trade --event-url <URL> --execute --api-key-nonce 1
+
+# deploy-wallet：JSON 输出 + 不等待链上确认
+polymarket deploy-wallet --json --no-wait
+```
+
+---
+
+## 测试
+
+```bash
+pytest
+```
+
+---
+
+## 故障排查
+
+| 现象 | 排查方向 |
+|------|---------|
+| `deploy-wallet` 退出码 `3`，提示缺少 `get_expected_deposit_wallet` | 当前 `py-builder-relayer-client` 版本过旧，仅支持 Safe；升级 SDK 或改用 polymarket.com **Settings** 获取地址。 |
+| `deploy-wallet` 退出码 `2`，提示缺少 Builder 凭证 | 在 `.env` 填写 `POLY_BUILDER_API_KEY` / `POLY_BUILDER_API_SECRET` / `POLY_BUILDER_PASSPHRASE`。 |
+| `deploy-wallet` 显示 already deployed | 正常：该 EOA 已有 Deposit Wallet；把打印的地址写入 `POLYMARKET_DEPOSIT_WALLET` 即可。 |
+| `--execute requires the following env vars: ...` | 检查 `POLYMARKET_PRIVATE_KEY` 与 `POLYMARKET_DEPOSIT_WALLET`（须先完成步骤 2）。 |
+| 订单 `not enough balance` | pUSD 须在 **Deposit Wallet**；工具下单前会自动 sync CLOB 余额缓存。 |
+| 订单 `invalid signature` | `POLYMARKET_DEPOSIT_WALLET` 须为 Deposit Wallet 地址，不能填 EOA。 |
+| 订单 `allowance missing` | 在 polymarket.com 用 Deposit Wallet 完成一次交易以触发 `approve`。 |
+| Gamma 找不到 event | 确认 URL 来自当前可访问的活动页，slug 拼写正确。 |

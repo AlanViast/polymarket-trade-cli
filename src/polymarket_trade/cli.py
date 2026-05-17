@@ -1,0 +1,55 @@
+"""``polymarket`` — top-level multi-command CLI.
+
+Subcommands:
+    polymarket keygen          generate a new private key offline
+    polymarket deploy-wallet   deploy a Deposit Wallet via Builder Relayer
+    polymarket trade ...       POLY_1271 bulk event buy
+"""
+
+from __future__ import annotations
+
+import argparse
+
+from .commands import deploy_wallet as deploy_wallet_cmd
+from .commands import keygen as keygen_cmd
+from .commands import trade as trade_cmd
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="polymarket",
+        description="Polymarket CLI — POLY_1271 deposit-wallet tooling.",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    keygen_parser = subparsers.add_parser(
+        "keygen",
+        help="Generate a new Ethereum private key offline.",
+    )
+    keygen_cmd.add_arguments(keygen_parser)
+    keygen_parser.set_defaults(func=keygen_cmd.run)
+
+    deploy_parser = subparsers.add_parser(
+        "deploy-wallet",
+        help="Deploy a Deposit Wallet (ERC-1967) via Builder Relayer.",
+    )
+    deploy_wallet_cmd.add_arguments(deploy_parser)
+    deploy_parser.set_defaults(func=deploy_wallet_cmd.run)
+
+    trade_parser = subparsers.add_parser(
+        "trade",
+        help="Buy 1 share per market in an event (POLY_1271).",
+    )
+    trade_cmd.add_arguments(trade_parser)
+    trade_parser.set_defaults(func=trade_cmd.run)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

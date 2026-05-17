@@ -1,0 +1,34 @@
+[project]
+name = "polymarket-trade"
+version = "0.2.0"
+description = "Polymarket CLI — POLY_1271 deposit-wallet tooling: offline keygen and per-event bulk buy."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "polymarket-trade" }]
+dependencies = [
+    "py-clob-client-v2>=1.0.1",
+    "py-builder-relayer-client>=0.0.1",
+    "eth-account>=0.13",
+    "httpx>=0.27",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+polymarket = "polymarket_trade.cli:main"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
